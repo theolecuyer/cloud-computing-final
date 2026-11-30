@@ -165,7 +165,7 @@ locals {
   api_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [merge(
-      { Effect = "Allow", Principal = "*", Action = "execute-api:Invoke", Resource = "execute-api:/*" },
+      { Effect = "Allow", Principal = "*", Action = "execute-api:Invoke", Resource = "${aws_api_gateway_rest_api.this.execution_arn}/*" },
       var.lock_api_to_cloudflare ? { Condition = { IpAddress = { "aws:SourceIp" = local.cloudflare_cidrs } } } : {},
     )]
   })
@@ -175,13 +175,19 @@ resource "aws_api_gateway_rest_api" "this" {
   name                         = "${local.name}-api"
   description                  = "FormCoach REST API (Lambda proxy, Cognito authorizer)"
   body                         = jsonencode(local.openapi)
-  policy                       = local.api_policy
   disable_execute_api_endpoint = var.lock_api_to_cloudflare
   put_rest_api_mode            = "overwrite"
 
   endpoint_configuration {
     types = ["REGIONAL"]
   }
+}
+
+# Separate resource so the policy can use the API's full ARN (AWS normalises the short
+# "execute-api:/*" form to the full ARN, which caused a perpetual diff when inline).
+resource "aws_api_gateway_rest_api_policy" "this" {
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  policy      = local.api_policy
 }
 
 resource "aws_api_gateway_deployment" "this" {
@@ -194,6 +200,8 @@ resource "aws_api_gateway_deployment" "this" {
   lifecycle {
     create_before_destroy = true
   }
+
+  depends_on = [aws_api_gateway_rest_api_policy.this]
 }
 
 # Account-level setting so API Gateway can write logs (LabRole trusts apigateway.amazonaws.com).

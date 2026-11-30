@@ -28,14 +28,14 @@ DNS → Records → Add record:
 |---|---|---|---|---|---|
 | C1 | CNAME | `_4fdaab4fd58b661c1b94c124f2587e44.api` | `_9ca9bee12245258f6fde92dd949b1af9.wzccmgtwzk.acm-validations.aws` | **DNS only (grey)** | Proves domain ownership to AWS so ACM issues the `api.tlecuyer.codes` certificate. Must stay grey + stay in place (renewals). |
 | C2 | CNAME | `app` | `app.tlecuyer.codes.s3-website-us-east-1.amazonaws.com` | **Proxied (orange)** | Frontend. The bucket only accepts Cloudflare IPs. |
-| C3 | CNAME | `api` | _(given after C1 validates — API Gateway regional domain `d-xxxx.execute-api.us-east-1.amazonaws.com`)_ | **Proxied (orange)** | API custom domain. |
+| C3 | CNAME | `api` | `d-wkxxymnosb.execute-api.us-east-1.amazonaws.com` | **Proxied (orange)** | API custom domain. |
 
-- [ ] C1 added → tell Claude (it then enables the API custom domain and gives the C3 target)
-- [ ] C2 added
-- [ ] **Configuration Rule for the S3 origin** (Rules → Configuration Rules → Create):
+- [x] C1 added → cert ISSUED (2026-11-30)
+- [x] C2 added — https://app.tlecuyer.codes → 200 via Cloudflare; raw S3 website URL → 403
+- [x] **Configuration Rule for the S3 origin** (Rules → Overview → Create rule → Configuration Rule):
   name `app-origin-ssl`, *When* Hostname equals `app.tlecuyer.codes`, *Then* **SSL = Flexible**.
   Why: S3 website endpoints only speak HTTP. Browser↔Cloudflare stays HTTPS; Cloudflare↔S3 is HTTP, and S3 only accepts Cloudflare's IPs. Every other hostname (incl. `api`) keeps **Full (strict)**.
-- [ ] C3 added (after Claude provides the target)
+- [ ] C3 added
 
 
 ## Phase D — Hardening (Day 5)
