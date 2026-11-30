@@ -44,3 +44,13 @@
 - `gemini-3.5-flash-lite`: 200 OK in **0.8–2.3 s**, good one-sentence grounded explanations (~40 output tokens). `gemini-flash-lite-latest` similar (1.1–1.2 s).
 - Decision: primary model **`gemini-3.5-flash-lite`** (pinned, not a `-latest` alias). LLM gateway timeout must be short (~4 s) because overload errors are slow — fail over to Groq instead of waiting. Good live-demo evidence for the circuit breaker.
 - Gotcha: in zsh, `"$m:generateContent"` applies a `:g` history modifier to `$m` — use `${m}` in URLs.
+
+## Auth tier (2026-11-30)
+- User pool `us-east-1_fJyvLymq6` (ESSENTIALS, deletion protection on, email as username, 10-char password policy), SPA client (public, no secret, code flow + PKCE, USER_PASSWORD_AUTH + refresh), Google IdP, domain `formcoach-tlecuyer.auth.us-east-1.amazoncognito.com`, `admin` group.
+- Turnstile verified server-side by `formcoach-cognito-turnstile` (Pre sign-up + Pre auth, outside VPC). Verified by calling Cognito directly (bypassing the page):
+  - SignUp, no token → `PreSignUp failed with error Bot check required`
+  - SignUp, forged token → `Bot check failed`; Cloudflare siteverify returned `invalid-input-response`
+  - InitiateAuth, forged token → `PreAuthentication failed with error Bot check failed`
+  - User pool still had 0 users afterwards.
+- Google: `/oauth2/authorize?identity_provider=Google…` → 302 to accounts.google.com with our client id.
+- Hurdle: module default `allow_admin_create_user_only = true` made SignUp return "not permitted" → set to false.
