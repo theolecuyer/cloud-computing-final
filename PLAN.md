@@ -36,13 +36,13 @@ A pocket strength coach: **log sets by voice**, **get form feedback from your ph
 2. **Onboarding**: pick a template (3-day full-body linear progression), enter starting weights. lb default, kg toggle.
 3. **Today**: prescribed exercises/sets/reps/load, check off sets, edit.
 4. **Voice logging**: hold-to-talk → "225 for 5 at RPE 8" → parsed set card → confirm.
-5. **Form check (squat first)**: live camera, skeleton overlay, rep counter, then per-rep report + LLM coaching cues.
+5. **Form check: squat, lunge, plank, bicep curl** (every exercise the HF model covers): live camera, skeleton overlay, rep counter (hold timer for plank), then per-rep report + LLM coaching cues.
 6. **Adaptive program**: completing a workout updates next session's loads by the rules in §4.4, with a "Why your plan changed" card.
 7. **History + progress**: workouts list, estimated-1RM chart per lift. **Streak + PR badges** (light Arrow-style gamification).
 8. **Status page**: live health of every dependency (wow item).
 
 ### 1.3 Stretch (only if MVP is done by Day 5)
-Form check for lunge / plank / bicep curl (the HF model already supports them; it's mostly UI + feature mapping). Offline set queue. PWA install.
+Offline set queue. PWA install. Geometry-only checks for lifts the HF model doesn't cover (bench, deadlift, OHP, row).
 
 ### 1.4 Out of scope
 Social feed, payments, nutrition, native apps.
@@ -127,7 +127,7 @@ Store weights canonically in **lb** (the user's unit); convert for display. Owne
 - What it gives us per exercise:
   | Exercise | ML models (pretrained) | Rule-based checks (from the project) |
   |---|---|---|
-  | **Squat** (MVP) | Stage classifier up/down: `core/squat_model/model/LR_model.pkl` | Feet placement (ankle-width / shoulder-width ratio), knee placement (knee-width / ankle-width per stage) |
+  | **Squat** | Stage classifier up/down: `core/squat_model/model/LR_model.pkl` | Feet placement (ankle-width / shoulder-width ratio), knee placement (knee-width / ankle-width per stage) |
   | Lunge | Stage `model/sklearn/stage_LR_model.pkl`; **knee-over-toe** error `err_LR_model.pkl` + `model/input_scaler.pkl` | Knee angle 60–135° at bottom |
   | Plank | Error classifier (correct / high back / low back) `LR_model.pkl` + `input_scaler.pkl` | — |
   | Bicep curl | **Lean-back** classifier `KNN_model.pkl`/`RF_model.pkl` + `input_scaler.pkl` | Loose upper arm > 40°, weak peak > 60° |
@@ -304,8 +304,8 @@ infra/
 - **Exit**: full manual loop: program → log sets → complete → plan changes with explanation.
 
 ### Day 4 (Thu): Voice + form check
-- **ME**: voice (recorder UI, stt Lambda + Groq fallback, rules/LLM parser), form check (MediaPipe camera page, overlay, rep counter, upload, `form-model` Lambda, report UI, LLM cues).
-- **YOU**: record 5–10 squat clips (good + deliberately shallow, side and 45° views) and 20 voice phrases for testing. Real-world test at the gym if possible.
+- **ME**: voice (recorder UI, stt Lambda + Groq fallback, rules/LLM parser), form check for all four exercises (MediaPipe camera page, overlay, rep counter / plank hold timer, upload, `form-model` Lambda with one feature extractor per exercise, report UI, LLM cues). The server-side models + feature extractors for all four are built and golden-tested on Day 1–2, so Day 4 is mostly UI.
+- **YOU**: record 2–3 clips per exercise (squat, lunge, plank, bicep curl), each with one good and one deliberately bad set (shallow squat, knee past toe, sagging/high plank, leaning-back curl), side and 45° views, and 20 voice phrases for testing. Real-world test at the gym if possible.
 - **Exit**: both AI features work end-to-end on your phone.
 
 ### Day 5 (Fri): Observability + resilience (Wow Factor)
@@ -314,7 +314,7 @@ infra/
 - **Exit**: dashboard full of real data. Chaos toggle flips providers and recovers.
 
 ### Day 6 (Sat): Polish + deck
-- **ME**: UI polish pass, demo seed account (5 weeks of history), cost model (`docs/cost.md`), architecture + sequence diagrams, deck draft (§8), runbook with console-evidence screenshots, silent backup screen recording plan. Stretch: lunge/plank/bicep form checks.
+- **ME**: UI polish pass, demo seed account (5 weeks of history), cost model (`docs/cost.md`), architecture + sequence diagrams, deck draft (§8), runbook with console-evidence screenshots, silent backup screen recording plan. 
 - **YOU**: review the deck, start rehearsing.
 - **Exit**: feature freeze, tag `v1.0-demo`.
 
