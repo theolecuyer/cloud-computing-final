@@ -25,3 +25,15 @@
 - `ml/convert.py` (isolated Python 3.10 + scikit-learn 1.1.2 + skl2onnx 1.20) → `services/ai/form_model/models/*.onnx` + `features.json`. Scaler is folded into each ONNX graph.
 - Golden test, ONNX vs original pickle: **100% identical labels**, max |Δprob| ≤ 4.3e-5, on the authors' squat `test.csv` (853 real rows) + 2,000 synthetic rows per model.
 - Label encodings verified against training notebooks (e.g. lunge error: L→0 knee-over-toe, C→1 correct).
+
+## STT benchmark (2026-11-30) — `scripts/stt_bench.py`, 6 synthetic gym phrases (macOS `say`, AAC .m4a like iOS Safari records)
+| Engine | Where | Accuracy | Warm inference (median) |
+|---|---|---|---|
+| faster-whisper **tiny.en** int8 + gym prompt | Lambda arm64 3 GB | 6/6 | 682 ms |
+| faster-whisper **tiny.en** | Lambda arm64 **6 GB** (chosen) | 6/6 | **421 ms** |
+| faster-whisper tiny.en | Lambda arm64 10 GB | 6/6 | 413 ms (no gain) |
+| faster-whisper base.en | Lambda arm64 3 GB | 6/6 | 1,383 ms |
+| Moonshine tiny (ONNX) | local Docker | **2/6** (no prompt biasing; looped on "squat 315 for 3") | 79 ms → rejected |
+- Cold start: **8.9 s** on the very first invoke (ECR image pull, 490 MB compressed); later cold starts **1.2–1.9 s** (cached layers). First request also paid ~1.1 s lazy PyAV/FFmpeg load → preload at init.
+- Number normalisation is handled by Whisper + prompt: "two twenty five for five" → `225 for 5`, "nine and a half" → `9.5`.
+- Caveat: synthetic TTS voice; re-run with the user's real recordings (gym noise) on Day 4.

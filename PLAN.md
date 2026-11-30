@@ -152,7 +152,7 @@ Utterances are 2–5 s, so we use a **tiny** model, never large ones (the 10 s p
 - Lambda settings: arm64, **3008 MB+ memory** (more memory = more vCPU), model baked into the image at build (no download at cold start), image kept slim (no torch).
 - Cold-start mitigation: EventBridge **warmer** every 5 min (Terraform), plus **provisioned concurrency = 1 during the demo window** (toggle variable). Try SnapStart for container images if Learner Lab allows it.
 - Latency budget: **hedged request**. If `stt` hasn't answered within 1.5 s, the core also calls **Groq `whisper-large-v3-turbo`** (≈ sub-second) and takes the first result (see §4.7). The response records which provider served it, for the dashboard.
-- Expected: warm tiny/base on 3 GB arm64 ≈ 0.5–1.5 s for a 3 s clip (to be measured and put on a slide).
+- **Measured (Day 1):** tiny.en warm **≈ 420 ms** at 6 GB arm64 (680 ms at 3 GB; base.en 1.4 s; Moonshine rejected for accuracy). Cold start 1.2–1.9 s once the image is cached (8.9 s first-ever pull). See docs/runbook.md.
 
 ### 4.4 Adaptive programming (deterministic; the LLM only explains)
 - e1RM (Epley, RPE-adjusted): `e1RM = w × (1 + (reps + (10 − RPE))/30)`.
