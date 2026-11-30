@@ -18,3 +18,10 @@
 - RDS Proxy `formcoach-proxy`: TLS required, secret auth, role = LabRole (works).
 - Migrations `001_init`, `002_seed` applied via `formcoach-migrate` (13 tables).
 - Re-run / inspect: `aws lambda invoke --function-name formcoach-migrate --payload '{"action":"status"}' --cli-binary-format raw-in-base64-out /dev/stdout`
+
+## Form models (2026-11-30)
+- Source: Exercise-Correction (MIT) @ `202a0a8`, fetched by `ml/vendor/fetch.sh` (sklearn models + scalers + notebooks only; Keras pickles skipped).
+- `ml/scan_pickles.py` statically walked every pickle's opcodes (no unpickling): all 9 import only sklearn estimators/StandardScaler + NumPy array helpers → SAFE.
+- `ml/convert.py` (isolated Python 3.10 + scikit-learn 1.1.2 + skl2onnx 1.20) → `services/ai/form_model/models/*.onnx` + `features.json`. Scaler is folded into each ONNX graph.
+- Golden test, ONNX vs original pickle: **100% identical labels**, max |Δprob| ≤ 4.3e-5, on the authors' squat `test.csv` (853 real rows) + 2,000 synthetic rows per model.
+- Label encodings verified against training notebooks (e.g. lunge error: L→0 knee-over-toe, C→1 correct).
