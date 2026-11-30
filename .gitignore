@@ -1,0 +1,36 @@
+# Secrets — never commit
+*.tfvars
+!*.tfvars.example
+.env
+.env.*
+!.env.example
+*.pem
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+.terraform.lock.hcl.bak
+builds/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+
+# ML artifacts (downloaded/converted; ONNX outputs are rebuilt by ml/convert.py)
+ml/vendor/*
+!ml/vendor/fetch.sh
+ml/data/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars (gitignored) and fill in. Never paste these into chat or commit them.
+gemini_api_key             = ""
+groq_api_key               = ""
+google_oauth_client_id     = ""
+google_oauth_client_secret = ""
+turnstile_site_key         = ""
+turnstile_secret_key       = ""
+alarm_email                = ""
