@@ -265,7 +265,7 @@ infra/
 | Frontend upload + cache purge | `scripts/deploy_frontend.sh` (`aws s3 sync` + Cloudflare purge API), not Terraform (artifact deploy ≠ infra) | script |
 
 **Learner Lab specifics**
-- **Verified 2026-11-30:** the lab SCP denies `s3:GetBucketObjectLockConfiguration` (only that S3 read; all others work). `aws_s3_bucket` therefore can't be used, and buckets are created by CLI with config managed via sub-resources. Lambda concurrency limit is **1000** (not 10). `LabRole` = `arn:aws:iam::970573944070:role/LabRole`.
+- **Verified 2026-11-30:** the lab SCP denies `s3:GetBucketObjectLockConfiguration` (only that S3 read; all others work). `aws_s3_bucket` therefore can't be used, and buckets are created by CLI with config managed via sub-resources. Lambda concurrency limit is **1000** (not 10). LabRole **lacks `rds-db:connect`** → RDS Proxy uses secret (SCRAM) auth, and core Lambdas read the RDS-managed secret via a **Secrets Manager interface endpoint**. RDS Proxy itself works with LabRole. `LabRole` = `arn:aws:iam::970573944070:role/LabRole`.
 - `data "aws_iam_role" "lab" { name = "LabRole" }` everywhere. Never create IAM. Modules that default to creating roles must have `create_role=false` / `create_iam_role=false`.
 - Credentials: paste the Learner Lab "AWS Details" block into `~/.aws/credentials` at each session start. Terraform uses the default profile.
 - Region `us-east-1`. Lambda concurrency may be capped at 10, so set reserved concurrency deliberately.
