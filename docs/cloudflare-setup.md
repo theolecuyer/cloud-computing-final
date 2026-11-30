@@ -11,14 +11,14 @@ Done by hand in the Cloudflare dashboard. Every step here is also demo evidence 
 - [ ] **Delete the Route 53 hosted zone** for tlecuyer.codes (no longer authoritative)
 
 ## Phase B — Safe settings (REMINDER: not done yet)
-- [ ] SSL/TLS → Overview → mode **Full (strict)**
-- [ ] SSL/TLS → Edge Certificates → **Always Use HTTPS** on
-- [ ] Edge Certificates → **Minimum TLS Version 1.2**
-- [ ] Edge Certificates → **TLS 1.3** on
-- [ ] Edge Certificates → **Automatic HTTPS Rewrites** on
+- [x] SSL/TLS → Overview → mode **Full (strict)**
+- [x] SSL/TLS → Edge Certificates → **Always Use HTTPS** on
+- [x] Edge Certificates → **Minimum TLS Version 1.2**
+- [x] Edge Certificates → **TLS 1.3** on
+- [x] Edge Certificates → **Automatic HTTPS Rewrites** on
 - [ ] Security → Bots → **Bot Fight Mode** on
 - [ ] Security → WAF → Managed rules → confirm the free managed ruleset is enabled
-- [ ] Turnstile → Add widget `FormCoach`, hostnames `app.tlecuyer.codes` + `localhost`, mode **Managed** → put site key + secret key into `infra/envs/prod/terraform.tfvars` (never in chat or git)
+- [x] Turnstile → Add widget `FormCoach`, hostnames `app.tlecuyer.codes` + `localhost`, mode **Managed** → put site key + secret key into `infra/envs/prod/terraform.tfvars` (never in chat or git)
 - [ ] HSTS — **leave OFF until Phase D**
 
 ## Phase C — Origin records (Day 2; values from `terraform output api` / `terraform output frontend`)
@@ -35,7 +35,7 @@ DNS → Records → Add record:
 - [x] **Configuration Rule for the S3 origin** (Rules → Overview → Create rule → Configuration Rule):
   name `app-origin-ssl`, *When* Hostname equals `app.tlecuyer.codes`, *Then* **SSL = Flexible**.
   Why: S3 website endpoints only speak HTTP. Browser↔Cloudflare stays HTTPS; Cloudflare↔S3 is HTTP, and S3 only accepts Cloudflare's IPs. Every other hostname (incl. `api`) keeps **Full (strict)**.
-- [ ] C3 added
+- [x] C3 added — https://api.tlecuyer.codes/v1/health → 200 via Cloudflare; then `lock_api_to_cloudflare = true`
 
 
 ## Phase D — Hardening (Day 5)

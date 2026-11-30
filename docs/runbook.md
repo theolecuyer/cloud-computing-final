@@ -61,3 +61,17 @@
 - `scripts/api_smoke.py` (Lambda→Proxy→RDS with authorizer-shaped claims): 21/21 pass; warm 100–250 ms, cold ~850 ms. Idempotency-Key dedups workouts + sets.
 - Bug found by smoke test: PATCH /sets validated DB `Decimal` defaults as non-numbers → normalise to float/int.
 - Hurdles: (1) jsonencode emitted `"Condition": null` → API GW rejected the resource policy → merge() the condition in only when locked. (2) S3 BPA rejected the Cloudflare-IP bucket policy as "public" because of Cloudflare's IPv6 /29 → S3 website endpoints are IPv4-only, so the policy now lists only Cloudflare IPv4 ranges; all 4 BPA settings stay ON.
+
+## Edge verification (2026-11-30) — demo evidence
+| Request | Result |
+|---|---|
+| `http://app.tlecuyer.codes/` | 301 → `https://app.tlecuyer.codes/` (Always Use HTTPS) |
+| `https://app.tlecuyer.codes/` | 200 via Cloudflare |
+| `http://app.tlecuyer.codes.s3-website-us-east-1.amazonaws.com/` (raw S3) | **403** (bucket policy: Cloudflare IPv4 only) |
+| TLS 1.1 to app | refused (min TLS 1.2); TLS 1.3 OK |
+| `https://api.tlecuyer.codes/v1/health` | 200 via Cloudflare (`server: cloudflare`, Full (strict) to API GW + ACM cert) |
+| `http://api.tlecuyer.codes/...` | 301 → https |
+| `https://3fbia6nw19.execute-api.us-east-1.amazonaws.com/prod/health` (raw execute-api) | **403 Forbidden** (default endpoint disabled) |
+| API GW regional domain hit directly (bypassing Cloudflare) | **403** "no resource-based policy allows execute-api:Invoke" (Cloudflare-IP resource policy) |
+- Note: lock took ~1 min to propagate after apply.
+- Gotcha: macOS cached the negative DNS answer for `api` from before C3 existed → test with `curl --resolve api.tlecuyer.codes:443:<cf ip>` (or `sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder`).
