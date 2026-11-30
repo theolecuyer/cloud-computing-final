@@ -1,0 +1,2 @@
+aws-lambda-powertools==3.41.0
+pg8000==1.31.7

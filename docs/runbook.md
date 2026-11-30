@@ -54,3 +54,10 @@
   - User pool still had 0 users afterwards.
 - Google: `/oauth2/authorize?identity_provider=Google…` → 302 to accounts.google.com with our client id.
 - Hurdle: module default `allow_admin_create_user_only = true` made SignUp return "not permitted" → set to false.
+
+## API tier (2026-11-30)
+- REST API `formcoach-api` (Regional) built from an OpenAPI 3 doc in HCL (`infra/envs/prod/api.tf`): 11 paths, every method a Lambda proxy integration, Cognito authorizer except `/health` + OPTIONS, body validators (MeUpdate/ProgramStart/SetCreate/SetUpdate), CORS on gateway 4XX/5XX, stage `prod` with X-Ray, JSON access logs, 20 rps / 40 burst.
+- curl through API Gateway: `/health` 200; `/me` with no/forged token → **401 with CORS header**; OPTIONS preflight → 204.
+- `scripts/api_smoke.py` (Lambda→Proxy→RDS with authorizer-shaped claims): 21/21 pass; warm 100–250 ms, cold ~850 ms. Idempotency-Key dedups workouts + sets.
+- Bug found by smoke test: PATCH /sets validated DB `Decimal` defaults as non-numbers → normalise to float/int.
+- Hurdles: (1) jsonencode emitted `"Condition": null` → API GW rejected the resource policy → merge() the condition in only when locked. (2) S3 BPA rejected the Cloudflare-IP bucket policy as "public" because of Cloudflare's IPv6 /29 → S3 website endpoints are IPv4-only, so the policy now lists only Cloudflare IPv4 ranges; all 4 BPA settings stay ON.
