@@ -46,8 +46,8 @@ module "rds" {
 
   create_db_parameter_group = true
   parameters = [
-    { name = "rds.force_ssl", value = "1" },
-    { name = "log_min_duration_statement", value = "500" }, # log slow queries (>500 ms)
+    { name = "rds.force_ssl", value = "1", apply_method = "pending-reboot" }, # static param (already the PG16 default)
+    { name = "log_min_duration_statement", value = "500" },                   # log slow queries (>500 ms)
   ]
   create_db_option_group = false
 
