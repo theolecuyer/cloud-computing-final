@@ -235,7 +235,7 @@ Implementation: **one `api` Lambda** with a tiny router (Powertools `APIGatewayR
 
 ```
 infra/
-  bootstrap/            # one-time: S3 state bucket (versioned) → backend uses S3 + use_lockfile (TF ≥1.10)
+  (state bucket)        # scripts/bootstrap_state.sh (CLI) → backend uses S3 + use_lockfile (TF ≥1.10), init with backend.hcl
   envs/prod/
     main.tf providers.tf variables.tf terraform.tfvars (gitignored) outputs.tf backend.tf
   modules/              # thin local wrappers that compose community modules
@@ -251,7 +251,7 @@ infra/
 | RDS Proxy | `terraform-aws-modules/rds-proxy/aws` (`create_iam_role=false`, `role_arn=LabRole`) | module |
 | ECR repos | `terraform-aws-modules/ecr/aws` | module |
 | Lambdas (zip + image) | `terraform-aws-modules/lambda/aws` (`create_role=false`, `lambda_role=LabRole ARN`, `architectures=["arm64"]`; zip builds from `source_path`; images via its `docker-build` submodule or `scripts/push_image.sh`) | module |
-| S3 site bucket + policy | `terraform-aws-modules/s3-bucket/aws` (website config, Cloudflare-IP policy from `data "cloudflare_ip_ranges"`) | module |
+| S3 site bucket + policy | Bucket shell created by `terraform_data` + `local-exec` (`aws s3api create-bucket`, idempotent); website config, policy (Cloudflare IPs), public-access block, encryption, ownership as raw `aws_s3_bucket_*` sub-resources | resource (must): Learner Lab SCP denies `s3:GetBucketObjectLockConfiguration`, which `aws_s3_bucket` and the s3-bucket module read on every refresh |
 | ACM cert (api) | `terraform-aws-modules/acm/aws` (`create_route53_records=false`, validation via `cloudflare_dns_record`) | module |
 | Cognito pool, client, domain, Google IdP, triggers | `lgallard/cognito-user-pool/aws` (fallback: raw `aws_cognito_*` if it fights LabRole) | module |
 | SSM parameters | `terraform-aws-modules/ssm-parameter/aws` | module |
@@ -265,6 +265,7 @@ infra/
 | Frontend upload + cache purge | `scripts/deploy_frontend.sh` (`aws s3 sync` + Cloudflare purge API), not Terraform (artifact deploy ≠ infra) | script |
 
 **Learner Lab specifics**
+- **Verified 2026-11-30:** the lab SCP denies `s3:GetBucketObjectLockConfiguration` (only that S3 read; all others work). `aws_s3_bucket` therefore can't be used, and buckets are created by CLI with config managed via sub-resources. Lambda concurrency limit is **1000** (not 10). `LabRole` = `arn:aws:iam::970573944070:role/LabRole`.
 - `data "aws_iam_role" "lab" { name = "LabRole" }` everywhere. Never create IAM. Modules that default to creating roles must have `create_role=false` / `create_iam_role=false`.
 - Credentials: paste the Learner Lab "AWS Details" block into `~/.aws/credentials` at each session start. Terraform uses the default profile.
 - Region `us-east-1`. Lambda concurrency may be capped at 10, so set reserved concurrency deliberately.

@@ -12,8 +12,9 @@ terraform {
     }
   }
 
-  # Bucket name is filled in after `infra/bootstrap` is applied:
-  #   terraform init -backend-config="bucket=<state_bucket output>"
+  # Bucket comes from scripts/bootstrap_state.sh (CLI, not Terraform: Learner Lab SCP
+  # denies s3:GetBucketObjectLockConfiguration, which aws_s3_bucket reads). Init with:
+  #   terraform init -backend-config=backend.hcl
   backend "s3" {
     key          = "prod/terraform.tfstate"
     region       = "us-east-1"
