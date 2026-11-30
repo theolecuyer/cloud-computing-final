@@ -37,3 +37,10 @@
 - Cold start: **8.9 s** on the very first invoke (ECR image pull, 490 MB compressed); later cold starts **1.2–1.9 s** (cached layers). First request also paid ~1.1 s lazy PyAV/FFmpeg load → preload at init.
 - Number normalisation is handled by Whisper + prompt: "two twenty five for five" → `225 for 5`, "nine and a half" → `9.5`.
 - Caveat: synthetic TTS voice; re-run with the user's real recordings (gym noise) on Day 4.
+
+## Gemini API check (2026-11-30) — AI Studio key in GCP project `final-514423`
+- New keys can't use Gemini ≤2.5 (`404 … no longer available to new users`).
+- `gemini-3.8-flash` / `gemini-flash-latest`: **503 "high demand"**, and the failure took **3.5–8.4 s** to come back.
+- `gemini-3.5-flash-lite`: 200 OK in **0.8–2.3 s**, good one-sentence grounded explanations (~40 output tokens). `gemini-flash-lite-latest` similar (1.1–1.2 s).
+- Decision: primary model **`gemini-3.5-flash-lite`** (pinned, not a `-latest` alias). LLM gateway timeout must be short (~4 s) because overload errors are slow — fail over to Groq instead of waiting. Good live-demo evidence for the circuit breaker.
+- Gotcha: in zsh, `"$m:generateContent"` applies a `:g` history modifier to `$m` — use `${m}` in URLs.

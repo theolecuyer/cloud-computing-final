@@ -166,7 +166,7 @@ Utterances are 2–5 s, so we use a **tiny** model, never large ones (the 10 s p
 Rules first (number words → digits, `W for R`, `R at W`, `W x R`, `RPE n`, unit words, exercise aliases, "same as last set"). LLM with strict JSON schema only when confidence is low. Pydantic validation. The dashboard shows the rules-vs-LLM share.
 
 ### 4.6 LLM gateway resilience
-Order `[gemini, groq]` (swappable via SSM). 8 s timeout, 1 jittered retry, per-provider **circuit breaker** (open after 3 failures in 60 s, half-open after 30 s), `llm_cache` (7-day TTL), final fallback = templated text from the structured data. EMF metrics: `LLMLatency`, `LLMFallback`, `LLMError` per provider. **Chaos switch**: SSM param `/formcoach/chaos` (`{"gemini":"down","stt":"down"}`), read with a 30 s cache and admin-only toggle in the UI.
+Order `[gemini, groq]` (swappable via SSM). Gemini model **`gemini-3.5-flash-lite`** (Flash returned slow 503s under load on Day 1). **4 s** timeout, 1 jittered retry, per-provider **circuit breaker** (open after 3 failures in 60 s, half-open after 30 s), `llm_cache` (7-day TTL), final fallback = templated text from the structured data. EMF metrics: `LLMLatency`, `LLMFallback`, `LLMError` per provider. **Chaos switch**: SSM param `/formcoach/chaos` (`{"gemini":"down","stt":"down"}`), read with a 30 s cache and admin-only toggle in the UI.
 
 ### 4.7 Latency budget (estimates; Day 1 spikes replace them with measured numbers)
 Times are **after the user finishes** (stops the set / releases the mic button). "Warm" = containers already running.
