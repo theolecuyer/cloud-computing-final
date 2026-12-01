@@ -75,3 +75,10 @@
 | API GW regional domain hit directly (bypassing Cloudflare) | **403** "no resource-based policy allows execute-api:Invoke" (Cloudflare-IP resource policy) |
 - Note: lock took ~1 min to propagate after apply.
 - Gotcha: macOS cached the negative DNS answer for `api` from before C3 existed → test with `curl --resolve api.tlecuyer.codes:443:<cf ip>` (or `sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder`).
+
+## Learner Lab session expiry takes the API down (2026-11-30)
+- Symptom: `https://api.tlecuyer.codes/v1/health` → **500 `{"message": "Internal server error"}`** while `/v1/me` still → 401 and the 403 origin locks still worked.
+- Evidence: CLI calls failed with `ExpiredTokenException` (lab session ended). CloudWatch showed exactly 1 Lambda `Errors` + 1 API GW `5XXError` in that window and **no Lambda log stream** for it (code never ran). After restarting the lab: same request → 200, no code change.
+- Root cause: AWS Academy suspends the account between lab sessions; API GW → Lambda invocation fails. Authorizer 401s and policy 403s are answered by API Gateway itself, so they kept working.
+- Operational constraint (retrospective slide): **the lab session must be running during the demo** → morning-of checklist step 1. A real account wouldn't have this.
+- Also seen in access logs: an internet scanner requested `/v1/.env` → 403 "Missing Authentication Token" within hours of the domain going live.
