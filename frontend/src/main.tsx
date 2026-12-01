@@ -1,0 +1,65 @@
+import { StrictMode } from "react"
+import { createRoot } from "react-dom/client"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { ChartLine, History } from "lucide-react"
+import { ThemeProvider } from "next-themes"
+import { BrowserRouter, Navigate, Route, Routes } from "react-router"
+
+import "./index.css"
+import { AppLayout, RequireAuth } from "@/app/AppLayout"
+import { PlaceholderPage } from "@/app/PlaceholderPage"
+import { ProfilePage } from "@/app/ProfilePage"
+import { TodayPage } from "@/app/TodayPage"
+import { AuthProvider } from "@/auth/AuthProvider"
+import { CallbackPage } from "@/auth/CallbackPage"
+import { ConfirmPage } from "@/auth/ConfirmPage"
+import { ForgotPasswordPage } from "@/auth/ForgotPasswordPage"
+import { SignInPage } from "@/auth/SignInPage"
+import { SignUpPage } from "@/auth/SignUpPage"
+import { Toaster } from "@/components/ui/sonner"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import { ApiError } from "@/lib/api"
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 30_000,
+      refetchOnWindowFocus: false,
+      // Retry transient failures (network, 5xx) with backoff; never retry client errors.
+      retry: (count, err) => count < 3 && !(err instanceof ApiError && err.status >= 400 && err.status < 500),
+      retryDelay: (attempt) => Math.min(500 * 2 ** attempt, 4000),
+    },
+  },
+})
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <TooltipProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route path="/sign-in" element={<SignInPage />} />
+              <Route path="/sign-up" element={<SignUpPage />} />
+              <Route path="/confirm" element={<ConfirmPage />} />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="/auth/callback" element={<CallbackPage />} />
+              <Route element={<RequireAuth />}>
+                <Route element={<AppLayout />}>
+                  <Route index element={<TodayPage />} />
+                  <Route path="/history" element={<PlaceholderPage title="History" icon={History} message="Your completed workouts will show up here." />} />
+                  <Route path="/progress" element={<PlaceholderPage title="Progress" icon={ChartLine} message="Estimated 1RM trends appear after your first sessions." />} />
+                  <Route path="/profile" element={<ProfilePage />} />
+                </Route>
+              </Route>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </BrowserRouter>
+          <Toaster position="top-center" />
+        </TooltipProvider>
+      </AuthProvider>
+    </QueryClientProvider>
+    </ThemeProvider>
+  </StrictMode>,
+)

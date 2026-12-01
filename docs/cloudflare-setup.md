@@ -35,6 +35,11 @@ DNS → Records → Add record:
 - [x] **Configuration Rule for the S3 origin** (Rules → Overview → Create rule → Configuration Rule):
   name `app-origin-ssl`, *When* Hostname equals `app.tlecuyer.codes`, *Then* **SSL = Flexible**.
   Why: S3 website endpoints only speak HTTP. Browser↔Cloudflare stays HTTPS; Cloudflare↔S3 is HTTP, and S3 only accepts Cloudflare's IPs. Every other hostname (incl. `api`) keeps **Full (strict)**.
+- [ ] **C4 — SPA deep links (URL Rewrite Rule)** (Rules → Overview → Create rule → **URL Rewrite Rule**):
+  name `spa-fallback`; *When* custom expression:
+  `(http.host eq "app.tlecuyer.codes" and not starts_with(http.request.uri.path, "/assets/") and not http.request.uri.path in {"/favicon.svg" "/icons.svg"})`
+  *Then* Path → **Rewrite to… Static** `/index.html` (Query: Preserve).
+  Why: S3 website hosting serves the SPA shell for `/history` etc. as its *error document* → HTTP **404** (renders fine, but wrong status, not cacheable, noisy in logs). The rewrite makes Cloudflare fetch `/index.html` from S3 for app routes → **200**.
 - [x] C3 added — https://api.tlecuyer.codes/v1/health → 200 via Cloudflare; then `lock_api_to_cloudflare = true`
 
 
