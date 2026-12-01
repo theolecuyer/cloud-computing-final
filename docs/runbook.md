@@ -82,3 +82,10 @@
 - Root cause: AWS Academy suspends the account between lab sessions; API GW → Lambda invocation fails. Authorizer 401s and policy 403s are answered by API Gateway itself, so they kept working.
 - Operational constraint (retrospective slide): **the lab session must be running during the demo** → morning-of checklist step 1. A real account wouldn't have this.
 - Also seen in access logs: an internet scanner requested `/v1/.env` → 403 "Missing Authentication Token" within hours of the domain going live.
+
+## First real end-to-end sign-up (2026-11-30) — demo evidence
+- Browser: app.tlecuyer.codes → Sign up (Turnstile passed invisibly in Managed mode) → email code → Sign in → onboarding → program started.
+- Cognito: user `CONFIRMED`, `email_verified=true`.
+- Turnstile trigger log: `passed PreSignUp_SignUp hostname=app.tlecuyer.codes` and `passed PreAuthentication_Authentication hostname=app.tlecuyer.codes` (hostname check enforced server-side).
+- API GW access log for the session: CORS preflights 204 → `GET /me` 200 → `GET /programs/current` 404 (no program yet → onboarding) → `GET /programs/templates` 200, `GET /exercises` 200 → `POST /programs` **201**.
+- Not yet exercised: Google federated sign-in from the browser.
