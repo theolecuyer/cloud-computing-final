@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react"
-import { Camera } from "lucide-react"
+import { Camera, Play } from "lucide-react"
+import { useNavigate } from "react-router"
 import { toast } from "sonner"
 
 import { PageHeader } from "@/app/PageHeader"
-import { useCurrentProgram, useExercises, useMe, useStartProgram, useTemplates, useUnit } from "@/app/queries"
+import { useCurrentProgram, useExercises, useMe, useStartProgram, useStartWorkout, useTemplates, useUnit } from "@/app/queries"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -59,7 +60,18 @@ function todayLabel() {
 function NextSession() {
   const { data: program } = useCurrentProgram()
   const unit = useUnit()
+  const navigate = useNavigate()
+  const start = useStartWorkout()
   if (!program) return null
+
+  async function onStart() {
+    try {
+      const w = await start.mutateAsync()
+      navigate(`/workouts/${w.id}`)
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
   return (
     <Card>
       <CardHeader>
@@ -103,7 +115,8 @@ function NextSession() {
         </Table>
       </CardContent>
       <CardFooter>
-        <Button className="w-full" disabled>
+        <Button className="w-full" size="lg" onClick={onStart} disabled={start.isPending}>
+          {start.isPending ? <Spinner /> : <Play />}
           Start workout
         </Button>
       </CardFooter>

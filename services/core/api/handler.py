@@ -560,6 +560,25 @@ def _completion(workout_id: str, adjustment_id: Any, decisions: list[dict]) -> d
     }
 
 
+@app.get("/workouts/<workout_id>/adjustment")
+def get_adjustment(workout_id: str):
+    """Read-only summary of a completed workout (changes + stats + stored explanation, if any)."""
+    user = current_user()
+    require_uuid(workout_id, "workout")
+    adj = db.query(
+        """SELECT pa.id, pa.changes, pa.explanation, pa.llm_provider
+           FROM program_adjustments pa JOIN workouts w ON w.id = pa.workout_id
+           WHERE pa.workout_id = CAST(:w AS uuid) AND w.user_id = CAST(:u AS uuid)""",
+        w=workout_id, u=str(user["id"]),
+    )
+    if not adj:
+        raise NotFoundError("no summary for this workout yet")
+    a = adj[0]
+    return _completion(workout_id, a["id"], a["changes"]) | {
+        "explanation": a["explanation"], "provider": a["llm_provider"],
+    }
+
+
 @app.post("/workouts/<workout_id>/explanation")
 def explain_workout(workout_id: str):
     """Phase 2 (slow, LLM): plain-English 'why your plan changed', grounded ONLY on the rule trace.

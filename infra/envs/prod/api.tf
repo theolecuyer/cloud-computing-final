@@ -51,6 +51,7 @@ locals {
     "/workouts/{workoutId}/sets"        = { post = { model = "SetCreate" } }
     "/workouts/{workoutId}/complete"    = { post = {} }
     "/workouts/{workoutId}/explanation" = { post = {} }
+    "/workouts/{workoutId}/adjustment"  = { get = {} }
     "/sets/{setId}"                     = { patch = { model = "SetUpdate" }, delete = {} }
     "/progress/{exercise}"              = { get = {} }
   }

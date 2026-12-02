@@ -101,3 +101,68 @@ export type CurrentProgram = {
   next_session: PrescribedItem[]
   prescriptions: PrescribedItem[]
 }
+
+export type SetLog = {
+  id: string
+  exercise: string
+  set_no: number
+  load_lb: number
+  reps: number
+  rpe: number | null
+  source: "manual" | "voice" | "form"
+  created_at: string
+  e1rm_lb?: number
+}
+
+export type Workout = {
+  id: string
+  session_index: number
+  day_key: string | null
+  started_at: string
+  completed_at: string | null
+  user_program_id: string | null
+  plan: PrescribedItem[]
+  sets: SetLog[]
+}
+
+export type WorkoutSummary = {
+  id: string
+  day_key: string | null
+  started_at: string
+  completed_at: string | null
+  set_count: number
+  volume_lb: number
+}
+
+export type Change = {
+  exercise: string
+  name: string
+  rule: "progress" | "small_step" | "rpe_hold" | "form_hold" | "missed_hold" | "missed_deload" | "not_performed"
+  label: string
+  from_lb: number
+  to_lb: number
+  delta_lb: number
+  inputs: Record<string, unknown>
+}
+
+export type Completion = {
+  workout_id: string
+  adjustment_id: string
+  changes: Change[]
+  stats: { sets: number; volume_lb: number; reps: number }
+}
+
+export type Explanation = {
+  explanation: string
+  provider: "gemini" | "groq" | "fallback" | string
+  model?: string | null
+  latency_ms?: number | null
+  fallback_used?: boolean
+  cached: boolean
+}
+
+export type Progress = {
+  exercise: string
+  series: { workout_id: string; date: string; e1rm_lb: number; top_set: { load_lb: number; reps: number; rpe: number | null } }[]
+  pr: Progress["series"][number] | null
+}

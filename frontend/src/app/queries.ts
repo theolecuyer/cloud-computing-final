@@ -1,12 +1,33 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import { ApiError, api, type CurrentProgram, type Exercise, type Me, type ProgramTemplate, type Unit } from "@/lib/api"
+import {
+  ApiError,
+  api,
+  newIdempotencyKey,
+  type Completion,
+  type CurrentProgram,
+  type Exercise,
+  type Explanation,
+  type Me,
+  type Progress,
+  type ProgramTemplate,
+  type SetLog,
+  type Unit,
+  type Workout,
+  type WorkoutSummary,
+} from "@/lib/api"
 
 export const keys = {
   me: ["me"] as const,
   program: ["program", "current"] as const,
   templates: ["programs", "templates"] as const,
   exercises: ["exercises"] as const,
+  workouts: ["workouts"] as const,
+  // Single-workout keys use their own prefix so invalidating the list doesn't refetch them.
+  workout: (id: string) => ["workout", id] as const,
+  adjustment: (id: string) => ["workout", id, "adjustment"] as const,
+  explanation: (id: string) => ["workout", id, "explanation"] as const,
+  progress: (slug: string) => ["progress", slug] as const,
 }
 
 export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => api<Me>("GET", "/me") })
@@ -51,3 +72,99 @@ export function useStartProgram() {
 }
 
 export const useUnit = (): Unit => useMe().data?.unit_pref ?? "lb"
+
+// ---------------------------------------------------------------- workouts
+
+export function useStartWorkout() {
+  const qc = useQueryClient()
+  return useMutation({
+    // Server resumes an open session instead of creating a duplicate.
+    mutationFn: () => api<Workout>("POST", "/workouts", { idempotencyKey: newIdempotencyKey() }),
+    onSuccess: (w) => {
+      qc.setQueryData(keys.workout(w.id), w)
+      qc.invalidateQueries({ queryKey: keys.workouts })
+    },
+  })
+}
+
+export const useWorkout = (id: string) =>
+  useQuery({ queryKey: keys.workout(id), queryFn: () => api<Workout>("GET", `/workouts/${id}`) })
+
+export const useWorkouts = () =>
+  useQuery({ queryKey: keys.workouts, queryFn: () => api<WorkoutSummary[]>("GET", "/workouts?limit=50") })
+
+type NewSet = { exercise: string; load_lb: number; reps: number; rpe?: number | null; source?: SetLog["source"] }
+
+export function useLogSet(workoutId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ body, key }: { body: NewSet; key: string }) =>
+      api<SetLog>("POST", `/workouts/${workoutId}/sets`, { body: dropNull(body), idempotencyKey: key }),
+    onSuccess: (set) => {
+      qc.setQueryData(keys.workout(workoutId), (w: Workout | undefined) =>
+        w && !w.sets.some((s) => s.id === set.id) ? { ...w, sets: [...w.sets, set] } : w,
+      )
+    },
+  })
+}
+
+export function useUpdateSet(workoutId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: { load_lb?: number; reps?: number; rpe?: number | null } }) =>
+      api<SetLog>("PATCH", `/sets/${id}`, { body: dropNull(body) }),
+    onSuccess: (set) =>
+      qc.setQueryData(keys.workout(workoutId), (w: Workout | undefined) =>
+        w ? { ...w, sets: w.sets.map((s) => (s.id === set.id ? set : s)) } : w,
+      ),
+  })
+}
+
+export function useDeleteSet(workoutId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<void>("DELETE", `/sets/${id}`),
+    onSuccess: (_v, id) =>
+      qc.setQueryData(keys.workout(workoutId), (w: Workout | undefined) =>
+        w ? { ...w, sets: w.sets.filter((s) => s.id !== id) } : w,
+      ),
+  })
+}
+
+export function useCompleteWorkout(workoutId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<Completion>("POST", `/workouts/${workoutId}/complete`),
+    onSuccess: (c) => {
+      qc.setQueryData(keys.adjustment(workoutId), c)
+      qc.invalidateQueries({ queryKey: keys.workout(workoutId), exact: true })
+      qc.invalidateQueries({ queryKey: keys.workouts })
+      qc.invalidateQueries({ queryKey: keys.program })
+      qc.invalidateQueries({ queryKey: keys.me })
+      qc.invalidateQueries({ queryKey: ["progress"] })
+    },
+  })
+}
+
+export const useAdjustment = (workoutId: string) =>
+  useQuery({
+    queryKey: keys.adjustment(workoutId),
+    queryFn: () => api<Completion & Partial<Explanation>>("GET", `/workouts/${workoutId}/adjustment`),
+  })
+
+/** Phase 2: the LLM explanation. POST because the first call generates + stores it. */
+export const useExplanation = (workoutId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: keys.explanation(workoutId),
+    queryFn: () => api<Explanation>("POST", `/workouts/${workoutId}/explanation`),
+    enabled,
+    staleTime: Infinity,
+    retry: 1,
+  })
+
+export const useProgress = (slug: string) =>
+  useQuery({ queryKey: keys.progress(slug), queryFn: () => api<Progress>("GET", `/progress/${slug}`) })
+
+function dropNull<T extends Record<string, unknown>>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined)) as Partial<T>
+}

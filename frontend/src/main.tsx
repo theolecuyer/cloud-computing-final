@@ -1,15 +1,17 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { ChartLine, History } from "lucide-react"
 import { ThemeProvider } from "next-themes"
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
 
 import "./index.css"
 import { AppLayout, RequireAuth } from "@/app/AppLayout"
-import { PlaceholderPage } from "@/app/PlaceholderPage"
+import { HistoryPage } from "@/app/HistoryPage"
+import { ProgressPage } from "@/app/ProgressPage"
 import { ProfilePage } from "@/app/ProfilePage"
 import { TodayPage } from "@/app/TodayPage"
+import { SummaryPage } from "@/app/workout/SummaryPage"
+import { WorkoutPage } from "@/app/workout/WorkoutPage"
 import { AuthProvider } from "@/auth/AuthProvider"
 import { CallbackPage } from "@/auth/CallbackPage"
 import { ConfirmPage } from "@/auth/ConfirmPage"
@@ -48,8 +50,10 @@ createRoot(document.getElementById("root")!).render(
               <Route element={<RequireAuth />}>
                 <Route element={<AppLayout />}>
                   <Route index element={<TodayPage />} />
-                  <Route path="/history" element={<PlaceholderPage title="History" icon={History} message="Your completed workouts will show up here." />} />
-                  <Route path="/progress" element={<PlaceholderPage title="Progress" icon={ChartLine} message="Estimated 1RM trends appear after your first sessions." />} />
+                  <Route path="/workouts/:workoutId" element={<WorkoutPage />} />
+                  <Route path="/workouts/:workoutId/summary" element={<SummaryPage />} />
+                  <Route path="/history" element={<HistoryPage />} />
+                  <Route path="/progress" element={<ProgressPage />} />
                   <Route path="/profile" element={<ProfilePage />} />
                 </Route>
               </Route>
