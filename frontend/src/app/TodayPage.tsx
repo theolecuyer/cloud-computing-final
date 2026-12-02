@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react"
-import { Camera, Play } from "lucide-react"
-import { useNavigate } from "react-router"
+import { Camera, ChevronRight, Play } from "lucide-react"
+import { Link, useNavigate } from "react-router"
 import { toast } from "sonner"
 
 import { PageHeader } from "@/app/PageHeader"
@@ -49,7 +49,44 @@ export function TodayPage() {
     <>
       {header}
       {program.data ? <NextSession /> : <Onboarding />}
+      {program.data && <FormCheckCard />}
     </>
+  )
+}
+
+const FORM_CHECKS = [
+  { slug: "squat", name: "Squat", hint: "Depth, knees, stance" },
+  { slug: "lunge", name: "Lunge", hint: "Knee over toe, knee angle" },
+  { slug: "plank", name: "Plank", hint: "Hips high or sagging" },
+  { slug: "bicep-curl", name: "Bicep curl", hint: "Swing, elbows, range" },
+]
+
+function FormCheckCard() {
+  return (
+    <Card className="mt-4">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Camera className="size-4" />
+          Form check
+        </CardTitle>
+        <CardDescription>Record a set with your camera. Pose tracking runs on your phone; video never leaves it.</CardDescription>
+      </CardHeader>
+      <CardContent className="px-0">
+        <ul className="divide-y border-t">
+          {FORM_CHECKS.map((f) => (
+            <li key={f.slug}>
+              <Link to={`/form/${f.slug}`} className="flex items-center gap-3 px-6 py-3 transition-colors hover:bg-muted/50">
+                <div className="flex-1">
+                  <div className="font-medium">{f.name}</div>
+                  <div className="text-sm text-muted-foreground">{f.hint}</div>
+                </div>
+                <ChevronRight className="size-4 text-muted-foreground" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
   )
 }
 

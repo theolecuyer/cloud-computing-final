@@ -166,3 +166,46 @@ export type Progress = {
   series: { workout_id: string; date: string; e1rm_lb: number; top_set: { load_lb: number; reps: number; rpe: number | null } }[]
   pr: Progress["series"][number] | null
 }
+
+export type FormRep = {
+  rep_no: number
+  start_s?: number
+  end_s?: number
+  ecc_ms: number
+  con_ms: number
+  labels: string[]
+  metrics?: Record<string, number | boolean | string>
+  depth_deg?: number | null
+  score: number
+}
+
+export type FormAnalysis = {
+  id: string
+  exercise: string
+  name?: string
+  model_version?: string
+  rep_count: number
+  duration_s?: number
+  inference_ms?: number
+  reps: FormRep[]
+  summary: { reps_flagged?: number; issues?: Record<string, number>; mean_score?: number | null; hold_s?: number } & Record<string, unknown>
+  quality?: { mean_visibility: number; low_visibility: boolean }
+}
+
+export type FormCues = { cues: string; provider: string; cached: boolean }
+
+export type VoiceLog = {
+  id: string
+  transcript: string
+  parser: "rules" | "llm"
+  stt_provider: string
+  stt_ms: number
+  total_ms: number
+  hedged: boolean
+  exercise: string | null
+  load_lb: number | null
+  reps: number | null
+  rpe: number | null
+  same_weight: boolean
+  confidence: number
+}

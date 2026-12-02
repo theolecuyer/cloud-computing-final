@@ -6,6 +6,8 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router"
 
 import "./index.css"
 import { AppLayout, RequireAuth } from "@/app/AppLayout"
+import { FormCheckPage } from "@/app/form/FormCheckPage"
+import { FormReportPage } from "@/app/form/FormReportPage"
 import { HistoryPage } from "@/app/HistoryPage"
 import { ProgressPage } from "@/app/ProgressPage"
 import { ProfilePage } from "@/app/ProfilePage"
@@ -52,6 +54,8 @@ createRoot(document.getElementById("root")!).render(
                   <Route index element={<TodayPage />} />
                   <Route path="/workouts/:workoutId" element={<WorkoutPage />} />
                   <Route path="/workouts/:workoutId/summary" element={<SummaryPage />} />
+                  <Route path="/form/report/:analysisId" element={<FormReportPage />} />
+                  <Route path="/form/:exercise" element={<FormCheckPage />} />
                   <Route path="/history" element={<HistoryPage />} />
                   <Route path="/progress" element={<ProgressPage />} />
                   <Route path="/profile" element={<ProfilePage />} />

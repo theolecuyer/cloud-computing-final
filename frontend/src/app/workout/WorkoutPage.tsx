@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react"
-import { Camera, Check, EllipsisVertical, Mic, Pencil, Plus, Trash2 } from "lucide-react"
+import { Camera, Check, EllipsisVertical, Pencil, Plus, Trash2 } from "lucide-react"
 import { Link, useNavigate, useParams } from "react-router"
 import { toast } from "sonner"
 
 import { PageHeader } from "@/app/PageHeader"
 import { useCompleteWorkout, useDeleteSet, useLogSet, useUnit, useUpdateSet, useWorkout } from "@/app/queries"
 import { SetEditor, type SetValues } from "@/app/workout/SetEditor"
+import { VoiceButton } from "@/app/workout/VoiceButton"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
   AlertDialog,
@@ -25,12 +26,13 @@ import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { newIdempotencyKey, type PrescribedItem, type SetLog, type Unit } from "@/lib/api"
+import { newIdempotencyKey, type PrescribedItem, type SetLog, type Unit, type VoiceLog } from "@/lib/api"
 import { formatWeight } from "@/lib/units"
 
 type EditorState =
   | { mode: "new"; item: PrescribedItem }
   | { mode: "edit"; item: PrescribedItem; set: SetLog }
+  | { mode: "voice"; item: PrescribedItem; voice: VoiceLog; initial: SetValues }
   | null
 
 export function WorkoutPage() {
@@ -66,13 +68,21 @@ export function WorkoutPage() {
   const targetSets = w.plan.reduce((n, i) => n + i.sets, 0)
   const doneSets = w.plan.reduce((n, i) => n + Math.min(countHit(setsByExercise[i.slug], i), i.sets), 0)
 
-  async function log(item: PrescribedItem, values: SetValues) {
+  async function log(item: PrescribedItem, values: SetValues, source: SetLog["source"] = "manual") {
     try {
-      await logSet.mutateAsync({ key: newIdempotencyKey(), body: { exercise: item.slug, ...values, source: "manual" } })
+      await logSet.mutateAsync({ key: newIdempotencyKey(), body: { exercise: item.slug, ...values, source } })
       setEditor(null)
     } catch (e) {
       toast.error((e as Error).message)
     }
+  }
+
+  /** Voice result → pre-filled editor; nothing is saved until the lifter confirms. */
+  function onVoice(cardItem: PrescribedItem, v: VoiceLog) {
+    const item = w.plan.find((p) => p.slug === v.exercise) ?? cardItem
+    const last = setsByExercise[item.slug]?.at(-1)
+    const load = v.load_lb ?? (v.same_weight && last ? last.load_lb : item.load_lb)
+    setEditor({ mode: "voice", item, voice: v, initial: { load_lb: load, reps: v.reps ?? item.reps, rpe: v.rpe } })
   }
 
   async function saveEdit(set: SetLog, values: SetValues) {
@@ -131,6 +141,8 @@ export function WorkoutPage() {
             onQuickLog={() => log(item, { load_lb: item.load_lb, reps: item.reps, rpe: null })}
             onCustom={() => setEditor({ mode: "new", item })}
             onEdit={(set) => setEditor({ mode: "edit", item, set })}
+            onVoice={(v) => onVoice(item, v)}
+            workoutId={workoutId}
             onDelete={remove}
           />
         ))}
@@ -151,16 +163,26 @@ export function WorkoutPage() {
         open={editor !== null}
         onOpenChange={(o) => !o && setEditor(null)}
         title={editor?.mode === "edit" ? `Edit set ${editor.set.set_no}` : `Log ${editor?.item.name ?? ""}`}
-        description={editor ? `Target ${editor.item.sets} × ${editor.item.reps} @ ${formatWeight(editor.item.load_lb, unit)}` : undefined}
+        description={
+          editor?.mode === "voice"
+            ? `Heard: “${editor.voice.transcript}”`
+            : editor
+              ? `Target ${editor.item.sets} × ${editor.item.reps} @ ${formatWeight(editor.item.load_lb, unit)}`
+              : undefined
+        }
         unit={unit}
         initial={
           editor?.mode === "edit"
             ? { load_lb: editor.set.load_lb, reps: editor.set.reps, rpe: editor.set.rpe }
-            : { load_lb: editor?.item.load_lb ?? 0, reps: editor?.item.reps ?? 5, rpe: null }
+            : editor?.mode === "voice"
+              ? editor.initial
+              : { load_lb: editor?.item.load_lb ?? 0, reps: editor?.item.reps ?? 5, rpe: null }
         }
         submitLabel={editor?.mode === "edit" ? "Save" : "Log set"}
         busy={logSet.isPending || updateSet.isPending}
-        onSubmit={(v) => (editor?.mode === "edit" ? saveEdit(editor.set, v) : editor && log(editor.item, v))}
+        onSubmit={(v) =>
+          editor?.mode === "edit" ? saveEdit(editor.set, v) : editor && log(editor.item, v, editor.mode === "voice" ? "voice" : "manual")
+        }
       />
 
       <AlertDialog open={confirmFinish} onOpenChange={setConfirmFinish}>
@@ -195,6 +217,8 @@ function ExerciseCard(props: {
   onCustom: () => void
   onEdit: (s: SetLog) => void
   onDelete: (s: SetLog) => void
+  onVoice: (v: VoiceLog) => void
+  workoutId: string
 }) {
   const { item, sets, unit } = props
   const hit = countHit(sets, item)
@@ -212,10 +236,12 @@ function ExerciseCard(props: {
         </CardDescription>
         {item.form_check_supported && !props.readOnly && (
           <CardAction>
-            <Badge variant="outline" className="gap-1 font-normal text-muted-foreground">
-              <Camera className="size-3" />
-              Form check
-            </Badge>
+            <Button asChild variant="outline" size="sm">
+              <Link to={`/form/${item.slug}?workout=${props.workoutId}`}>
+                <Camera />
+                Form check
+              </Link>
+            </Button>
           </CardAction>
         )}
       </CardHeader>
@@ -284,9 +310,7 @@ function ExerciseCard(props: {
           <Button variant="outline" onClick={props.onCustom}>
             Custom
           </Button>
-          <Button variant="outline" size="icon" disabled aria-label="Log by voice (coming next)" title="Voice logging: coming next">
-            <Mic />
-          </Button>
+          <VoiceButton onResult={props.onVoice} disabled={props.busy} />
         </CardFooter>
       )}
     </Card>

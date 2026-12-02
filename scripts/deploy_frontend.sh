@@ -15,7 +15,10 @@ pnpm build
 
 aws s3 sync dist/assets "s3://$BUCKET/assets" --delete --only-show-errors \
   --cache-control "public, max-age=31536000, immutable"
-aws s3 sync dist "s3://$BUCKET" --delete --only-show-errors --exclude "assets/*" \
+# MediaPipe runtime (~15 MB wasm): not content-hashed, but versioned with the npm package → 1 day.
+aws s3 sync dist/mediapipe "s3://$BUCKET/mediapipe" --delete --only-show-errors \
+  --cache-control "public, max-age=86400"
+aws s3 sync dist "s3://$BUCKET" --delete --only-show-errors --exclude "assets/*" --exclude "mediapipe/*" \
   --cache-control "no-cache"
 
 if [[ -n "${CLOUDFLARE_API_TOKEN:-}" && -n "${CLOUDFLARE_ZONE_ID:-}" ]]; then

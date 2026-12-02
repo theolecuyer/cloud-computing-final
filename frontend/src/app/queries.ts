@@ -8,6 +8,9 @@ import {
   type CurrentProgram,
   type Exercise,
   type Explanation,
+  type FormAnalysis,
+  type FormCues,
+  type VoiceLog,
   type Me,
   type Progress,
   type ProgramTemplate,
@@ -88,7 +91,7 @@ export function useStartWorkout() {
 }
 
 export const useWorkout = (id: string) =>
-  useQuery({ queryKey: keys.workout(id), queryFn: () => api<Workout>("GET", `/workouts/${id}`) })
+  useQuery({ queryKey: keys.workout(id), queryFn: () => api<Workout>("GET", `/workouts/${id}`), enabled: Boolean(id) })
 
 export const useWorkouts = () =>
   useQuery({ queryKey: keys.workouts, queryFn: () => api<WorkoutSummary[]>("GET", "/workouts?limit=50") })
@@ -168,3 +171,30 @@ export const useProgress = (slug: string) =>
 function dropNull<T extends Record<string, unknown>>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined)) as Partial<T>
 }
+
+// ---------------------------------------------------------------- form check + voice
+
+export function useCreateFormAnalysis() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { exercise: string; fps: number; frames: number[][][] }) =>
+      api<FormAnalysis>("POST", "/form-analyses", { body }),
+    onSuccess: (fa) => qc.setQueryData(["form", fa.id], fa),
+  })
+}
+
+/** Reopening a report: GET returns DB rows (summary nested); a fresh POST result is cached under the same key. */
+export const useFormAnalysis = (id: string) =>
+  useQuery({ queryKey: ["form", id], queryFn: () => api<FormAnalysis>("GET", `/form-analyses/${id}`) })
+
+export const useFormCues = (id: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ["form", id, "cues"],
+    queryFn: () => api<FormCues>("POST", `/form-analyses/${id}/cues`),
+    enabled,
+    staleTime: Infinity,
+    retry: 1,
+  })
+
+export const useVoiceLog = () =>
+  useMutation({ mutationFn: (body: { audio_b64: string; mime: string }) => api<VoiceLog>("POST", "/voice-logs", { body }) })
