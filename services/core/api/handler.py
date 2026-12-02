@@ -642,6 +642,187 @@ def explain_workout(workout_id: str):
     }
 
 
+# ---------------------------------------------------------------- form check
+
+FORM_EXERCISES = {"squat", "lunge", "plank", "bicep-curl"}
+MAX_FRAMES = 1800  # 2 min at 15 fps
+
+ISSUE_TEXT = {
+    "shallow": "Some reps stopped above parallel: sit a little deeper until your hips reach knee height.",
+    "knees_caving_in": "Your knees drifted inward at the bottom: push them out over your toes.",
+    "knees_too_wide": "Your knees pushed out wider than your feet: keep them tracking over your toes.",
+    "stance_too_narrow": "Your stance was narrow: set your feet about shoulder width or a little wider.",
+    "stance_too_wide": "Your stance was very wide: bring your feet in toward shoulder width.",
+    "knee_over_toe": "Your front knee travelled past your toes: take a slightly longer step.",
+    "knee_angle_out_of_range": "Aim for roughly a 90-degree bend in both knees at the bottom of the lunge.",
+    "high_back": "Your hips were too high: lower them until your body is one straight line.",
+    "low_back": "Your hips sagged: squeeze your glutes and brace your abs to stay straight.",
+    "weak_peak_contraction": "Curl all the way up and squeeze at the top of each rep.",
+    "loose_upper_arm": "Your upper arm swung forward: pin your elbows to your sides.",
+    "lean_back": "You leaned back to finish reps: stay upright and use a lighter weight if needed.",
+}
+
+
+@app.post("/form-analyses")
+def create_form_analysis():
+    """Body: {exercise, fps, frames: [[ [x,y,z,v] * 33 ] * N], workout_id?}. Pose estimation already
+    happened on-device; only landmarks arrive here (privacy: video never leaves the phone)."""
+    user = current_user()
+    b = body()
+    exercise = b.get("exercise")
+    frames = b.get("frames")
+    fps = b.get("fps", 15)
+    if exercise not in FORM_EXERCISES:
+        raise BadRequestError(f"form check supports: {', '.join(sorted(FORM_EXERCISES))}")
+    if not isinstance(frames, list) or not frames or len(frames) > MAX_FRAMES:
+        raise BadRequestError(f"frames must be a non-empty list of at most {MAX_FRAMES} frames")
+    if not isinstance(fps, (int, float)) or not 5 <= fps <= 60:
+        raise BadRequestError("fps must be between 5 and 60")
+
+    result = llm.analyze_form(exercise, float(fps), frames)
+    if "error" in result or "errorMessage" in result:
+        raise BadRequestError(result.get("error") or "form model failed")
+
+    ex_id = exercise_id(exercise)
+    summary = {k: v for k, v in result.items() if k != "reps"}
+    c = db.conn()
+    c.run("BEGIN")
+    try:
+        fa_id = c.run(
+            """INSERT INTO form_analyses (user_id, exercise_id, model_version, rep_count, summary)
+               VALUES (CAST(:u AS uuid), :e, :v, :n, CAST(:s AS jsonb)) RETURNING id""",
+            u=str(user["id"]), e=ex_id, v=result["model_version"], n=result["rep_count"], s=dumps(summary),
+        )[0][0]
+        for r in result["reps"]:
+            m = r["metrics"]
+            c.run(
+                """INSERT INTO form_reps (form_analysis_id, rep_no, depth_deg, ecc_ms, con_ms, stance_ratio, knee_ratio, labels, score)
+                   VALUES (CAST(:fa AS uuid), :n, :d, :ecc, :con, :sr, :kr, CAST(:l AS text[]), :sc)""",
+                fa=str(fa_id), n=r["rep_no"], d=m.get("min_knee_deg") or m.get("peak_elbow_deg"), ecc=r["ecc_ms"], con=r["con_ms"],
+                sr=m.get("foot_shoulder_ratio"), kr=m.get("knee_foot_ratio"),
+                l="{" + ",".join(r["labels"]) + "}", sc=r["score"],
+            )
+        c.run("COMMIT")
+    except Exception:
+        c.run("ROLLBACK")
+        raise
+    metrics.add_metric(name="FormAnalysis", unit=MetricUnit.Count, value=1)
+    metrics.add_metric(name="FormInferenceMs", unit=MetricUnit.Milliseconds, value=result.get("inference_ms", 0))
+    return Response(status_code=201, content_type="application/json", body=dumps({"id": fa_id, **result}))
+
+
+def _form_row(uid: str, fa_id: str) -> dict:
+    rows = db.query(
+        """SELECT fa.id, e.slug AS exercise, e.name, fa.summary, fa.rep_count, fa.llm_feedback, fa.llm_provider, fa.created_at
+           FROM form_analyses fa JOIN exercises e ON e.id = fa.exercise_id
+           WHERE fa.id = CAST(:id AS uuid) AND fa.user_id = CAST(:u AS uuid)""",
+        id=fa_id, u=uid,
+    )
+    if not rows:
+        raise NotFoundError("form analysis not found")
+    r = rows[0]
+    r["reps"] = db.query(
+        """SELECT rep_no, depth_deg, ecc_ms, con_ms, stance_ratio, knee_ratio, labels, score
+           FROM form_reps WHERE form_analysis_id = CAST(:id AS uuid) ORDER BY rep_no""",
+        id=fa_id,
+    )
+    return r
+
+
+@app.get("/form-analyses/<analysis_id>")
+def get_form_analysis(analysis_id: str):
+    user = current_user()
+    return _form_row(str(user["id"]), require_uuid(analysis_id, "form analysis"))
+
+
+@app.post("/form-analyses/<analysis_id>/cues")
+def form_cues(analysis_id: str):
+    """Phase 2: LLM coaching cues grounded on the per-rep model output. Deterministic fallback."""
+    user = current_user()
+    fa = _form_row(str(user["id"]), require_uuid(analysis_id, "form analysis"))
+    if fa["llm_feedback"]:
+        return {"cues": fa["llm_feedback"], "provider": fa["llm_provider"], "cached": True}
+    s = fa["summary"]
+    context = {
+        "exercise": fa["name"],
+        "rep_count": fa["rep_count"],
+        "duration_s": s.get("duration_s"),
+        "issues_by_rep_count": s.get("summary", {}).get("issues", {}),
+        "reps": [
+            {"rep": r["rep_no"], "labels": r["labels"], "lowering_ms": r["ecc_ms"], "lifting_ms": r["con_ms"],
+             "deepest_joint_angle_deg": None if r["depth_deg"] is None else round(float(r["depth_deg"]))}
+            for r in fa["reps"]
+        ],
+        "camera_quality": s.get("quality"),
+        "label_meanings": {k: v for k, v in ISSUE_TEXT.items() if k in s.get("summary", {}).get("issues", {})},
+    }
+    result = llm.generate("form_cues", context, user_id=str(user["id"]))
+    if result.get("ok"):
+        text, provider = result["text"], result["provider"]
+    else:
+        issues = s.get("summary", {}).get("issues", {})
+        lines = [ISSUE_TEXT[k] for k, _ in sorted(issues.items(), key=lambda kv: -kv[1]) if k in ISSUE_TEXT][:3]
+        text = " ".join(lines) or "Every rep looked solid. Keep the same setup and tempo next set."
+        provider = "fallback"
+    db.query(
+        "UPDATE form_analyses SET llm_feedback = :t, llm_provider = :p WHERE id = CAST(:id AS uuid)",
+        t=text, p=provider, id=analysis_id,
+    )
+    return {"cues": text, "provider": provider, "cached": False, "latency_ms": result.get("latency_ms")}
+
+
+# ---------------------------------------------------------------- voice logging
+
+@app.post("/voice-logs")
+def create_voice_log():
+    """Body: {audio_b64, mime}. Hedged STT (self-hosted Whisper → Groq) → rules parser → LLM parser
+    only if the rules aren't confident. Returns a parsed set for the user to confirm (not saved)."""
+    import time as _time
+
+    from voiceparse import parse
+
+    user = current_user()
+    b = body()
+    audio, mime = b.get("audio_b64"), str(b.get("mime", "audio/webm"))
+    if not isinstance(audio, str) or not audio or len(audio) > 2_000_000:
+        raise BadRequestError("audio_b64 required (max ~1.5 MB)")
+    t0 = _time.perf_counter()
+    stt = llm.transcribe(audio, mime, user_id=str(user["id"]))
+    if not stt.get("ok"):
+        metrics.add_metric(name="VoiceSttFailed", unit=MetricUnit.Count, value=1)
+        return problem(503, "Speech recognition unavailable", "Couldn't transcribe that. Try again or type the set in.")
+    transcript = stt["text"]
+    parsed, parser = parse(transcript), "rules"
+    if parsed["confidence"] < 0.9:
+        allowed = [r["slug"] for r in db.query("SELECT slug FROM exercises ORDER BY id")]
+        llm_out = llm.generate("voice_parse", {"transcript": transcript, "allowed_exercises": allowed}, user_id=str(user["id"]))
+        j = llm_out.get("json") if llm_out.get("ok") else None
+        if isinstance(j, dict) and j.get("reps") is not None:
+            parser = "llm"
+            parsed |= {k: j.get(k) for k in ("exercise", "load", "unit", "reps", "rpe")} | {"confidence": float(j.get("confidence") or 0.7)}
+            if parsed["exercise"] not in allowed:
+                parsed["exercise"] = None
+    total_ms = round((_time.perf_counter() - t0) * 1000)
+
+    load_lb = None
+    if parsed.get("load") is not None:
+        unit = parsed.get("unit") or user["unit_pref"]
+        load_lb = round(float(parsed["load"]) * (2.2046226218 if unit == "kg" else 1), 1)
+    vl_id = db.query(
+        """INSERT INTO voice_logs (user_id, transcript, parsed, parser, stt_provider, latency_ms)
+           VALUES (CAST(:u AS uuid), :t, CAST(:p AS jsonb), CAST(:pa AS parser_kind), :s, :l) RETURNING id""",
+        u=str(user["id"]), t=transcript, p=dumps(parsed), pa=parser, s=stt.get("provider"), l=total_ms,
+    )[0]["id"]
+    metrics.add_metric(name=f"VoiceParse_{parser}", unit=MetricUnit.Count, value=1)
+    metrics.add_metric(name="VoiceLatencyMs", unit=MetricUnit.Milliseconds, value=total_ms)
+    return {
+        "id": vl_id, "transcript": transcript, "parser": parser, "stt_provider": stt.get("provider"),
+        "stt_ms": stt.get("latency_ms"), "total_ms": total_ms, "hedged": stt.get("hedged", False),
+        "exercise": parsed.get("exercise"), "load_lb": load_lb, "reps": parsed.get("reps"), "rpe": parsed.get("rpe"),
+        "same_weight": parsed.get("same_weight", False), "confidence": parsed.get("confidence"),
+    }
+
+
 @app.get("/progress/<exercise>")
 def progress(exercise: str):
     """Best estimated 1RM per workout + all-time PR for one exercise."""

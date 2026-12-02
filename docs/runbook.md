@@ -101,3 +101,19 @@
 - `tests/test_adapt.py`: 16/16 (progress, small step, RPE hold, form-first hold, miss → hold → deload rounded DOWN, warm-up sets ignored, Epley e1RM, fallback text, half-up rounding).
 - `scripts/api_smoke.py`: complete → squat 185→195 `progress`, bench `not_performed`, row 115→115 `missed_hold`; complete is idempotent; logging into a completed workout → 409.
 - Explanation: core (VPC) → Lambda VPC endpoint → `formcoach-llm-gateway` → Gemini `gemini-3.5-flash-lite` 737 ms (2.8 s incl. gateway cold start); stored on the adjustment, repeat call 123 ms from DB. Grounded: only cites weights/rules from the trace.
+
+## Day 4 backend: form check + voice (2026-12-02)
+### Third-party model validation (form)
+- Squat stage model on the authors' labelled test set (853 real frames): **99.4 % argmax accuracy**, but under-confident on "down" (median p = 0.66, p10 = 0.63; "up" median 0.74).
+- Coverage vs accuracy: thr 0.70 → 47 % coverage (notebook default discarded most "down" frames); **thr 0.60 → 96 % coverage, 100 % accuracy on covered** → override recorded in `analysis.THRESHOLD_OVERRIDES` (model_version `+rules-v1.1`).
+- `tests/test_form_analysis.py` stitches genuine up/down frames into a 3-rep sequence → 3 reps detected.
+
+### ONNX Runtime vs Lambda arm64 (hurdle)
+- Symptom: form-model container → `Runtime.ExitError signal: aborted` at init; log: `Error in cpuinfo: failed to parse the list of possible processors in /sys/devices/system/cpu/possible` then `OnnxRuntimeException … Attempt to use DefaultLogger but none has been registered`.
+- Root cause: ONNX Runtime's ARM cpuinfo probe can't read `/sys/devices/system/cpu/*` in Lambda's arm64 sandbox and tries to log before its logger exists → `terminate`. Happens at import, so session thread settings don't help; reproduced with ORT 1.23.2 and 1.19.2. Docker on macOS exposes those files, so local tests passed.
+- Fix: form-model Lambda runs on **x86_64** (`public.ecr.aws/lambda/python:3.12`, built with `push_image.sh … linux/amd64`). STT stays arm64 (CTranslate2 is fine there).
+- After: warm-up OK; API `POST /form-analyses` 655 ms incl. **102 ms inference**; cues via Gemini ~0.9 s, grounded on per-rep labels/angles.
+
+### Voice
+- `tests/test_voiceparse.py`: 23/23 (gym-speak numbers, units, RPE, "same weight", low-confidence cases).
+- `scripts/ai_smoke.py`: self-hosted Whisper tiny.en warm **~0.45–0.49 s**, end-to-end server **~0.5–0.6 s**, parser=rules for all 4 phrases. First call cold: 6.5 s STT (no Groq key yet → hedge couldn't fire; with Groq the hedge caps this near 1.5 s + Groq).

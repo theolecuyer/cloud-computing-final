@@ -13,6 +13,7 @@ locals {
     DB_SECRET_ARN = module.rds.db_instance_master_user_secret_arn
 
     LLM_GATEWAY_FUNCTION = "${local.name}-llm-gateway"
+    FORM_MODEL_FUNCTION  = "${local.name}-form-model"
   }
 }
 
@@ -72,7 +73,7 @@ module "lambda_api" {
   handler       = "handler.handler"
   runtime       = "python3.12"
   architectures = ["arm64"]
-  timeout       = 15
+  timeout       = 25 # voice: STT (≤9 s) + optional LLM parse
   memory_size   = 512
 
   create_role = false

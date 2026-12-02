@@ -77,3 +77,43 @@ def generate(task: str, context: dict, user_id: str | None = None, use_cache: bo
             k=key, r=json.dumps(cacheable),
         )
     return {**result, "cached": False}
+
+
+def transcribe(audio_b64: str, mime: str, user_id: str | None = None) -> dict[str, Any]:
+    """Hedged speech-to-text through the gateway (self-hosted Whisper → Groq). No caching."""
+    try:
+        chaos = chaos_settings()
+    except Exception:
+        chaos = {}
+    try:
+        raw = _lambda.invoke(
+            FunctionName=_FUNCTION,
+            Payload=json.dumps({"task": "transcribe", "audio_b64": audio_b64, "mime": mime, "chaos": chaos}).encode(),
+        )["Payload"].read()
+        result = json.loads(raw)
+    except Exception as e:
+        log.warning("transcribe invoke failed: %s", e)
+        result = {"ok": False, "attempts": [{"provider": "gateway", "ok": False, "error": str(e)[:200]}]}
+    for a in result.get("attempts", []):
+        try:
+            db.query(
+                """INSERT INTO ai_calls (user_id, kind, provider, model, latency_ms, ok, error)
+                   VALUES (CAST(:u AS uuid), 'stt', :p, :m, :l, :ok, :err)""",
+                u=user_id, p=a.get("provider", "?"), m=result.get("model") if a.get("ok") else None,
+                l=a.get("latency_ms"), ok=bool(a.get("ok")), err=a.get("error"),
+            )
+        except Exception:
+            log.exception("ai_calls insert failed")
+    return result
+
+
+_FORM_FUNCTION = os.environ.get("FORM_MODEL_FUNCTION", "formcoach-form-model")
+
+
+def analyze_form(exercise: str, fps: float, frames: list) -> dict[str, Any]:
+    """Self-hosted form model (ONNX container) via the Lambda VPC endpoint."""
+    raw = _lambda.invoke(
+        FunctionName=_FORM_FUNCTION,
+        Payload=json.dumps({"exercise": exercise, "fps": fps, "frames": frames}).encode(),
+    )["Payload"].read()
+    return json.loads(raw)

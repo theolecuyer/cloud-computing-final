@@ -110,7 +110,37 @@ module "lambda_llm_gateway" {
     LLM_TIMEOUT_S    = "4"
     GEMINI_KEY_PARAM = "/${local.name}/llm/gemini-api-key"
     GROQ_KEY_PARAM   = "/${local.name}/llm/groq-api-key"
+    STT_FUNCTION     = "${local.name}-stt"
+    STT_HEDGE_S      = "1.5"
   }
+
+  tracing_mode                      = "Active"
+  logging_log_format                = "JSON"
+  cloudwatch_logs_retention_in_days = 14
+}
+
+variable "form_model_image_tag" {
+  description = "Tag of the form-model image in ECR (scripts/push_image.sh form_model formcoach-form-model)."
+  type        = string
+  default     = ""
+}
+
+module "lambda_form_model" {
+  source  = "terraform-aws-modules/lambda/aws"
+  version = "~> 8.13"
+  create  = var.form_model_image_tag != ""
+
+  function_name = "${local.name}-form-model"
+  description   = "Self-hosted form analysis: Exercise-Correction (HF, MIT) models as ONNX + geometry rules"
+  package_type  = "Image"
+  image_uri     = "${module.ecr["form-model"].repository_url}:${var.form_model_image_tag}"
+  architectures = ["x86_64"] # ONNX Runtime aborts on Lambda arm64 (see Dockerfile)
+  memory_size   = 1024
+  timeout       = 20
+
+  create_package = false
+  create_role    = false
+  lambda_role    = local.lab_role_arn
 
   tracing_mode                      = "Active"
   logging_log_format                = "JSON"

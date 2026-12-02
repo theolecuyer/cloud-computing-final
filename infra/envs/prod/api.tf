@@ -52,6 +52,10 @@ locals {
     "/workouts/{workoutId}/complete"    = { post = {} }
     "/workouts/{workoutId}/explanation" = { post = {} }
     "/workouts/{workoutId}/adjustment"  = { get = {} }
+    "/form-analyses"                    = { post = {} }
+    "/form-analyses/{analysisId}"       = { get = {} }
+    "/form-analyses/{analysisId}/cues"  = { post = {} }
+    "/voice-logs"                       = { post = {} }
     "/sets/{setId}"                     = { patch = { model = "SetUpdate" }, delete = {} }
     "/progress/{exercise}"              = { get = {} }
   }
@@ -61,7 +65,7 @@ locals {
     httpMethod          = "POST"
     uri                 = local.api_lambda_uri
     passthroughBehavior = "when_no_match"
-    timeoutInMillis     = 15000
+    timeoutInMillis     = 29000
   }
 
   path_params = {

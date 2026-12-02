@@ -167,10 +167,122 @@ def _emf(task: str, provider: str, latency_ms: float, ok: bool, fallback: bool) 
     }))
 
 
+# ----------------------------------------------------------------- speech-to-text (hedged)
+
+STT_FUNCTION = os.environ.get("STT_FUNCTION", "formcoach-stt")
+STT_HEDGE_S = float(os.environ.get("STT_HEDGE_S", "1.5"))
+STT_TOTAL_S = float(os.environ.get("STT_TOTAL_S", "9"))
+GROQ_STT_MODEL = os.environ.get("GROQ_STT_MODEL", "whisper-large-v3-turbo")
+GYM_PROMPT = "225 for 5. 135 for 8 at RPE 7. Squat, bench, deadlift, overhead press, row, lunge, curl. Pounds, kilos."
+_lambda_client = None
+
+
+def _self_hosted_stt(audio_b64: str) -> str:
+    global _lambda_client
+    if _lambda_client is None:
+        from botocore.config import Config
+
+        _lambda_client = boto3.client("lambda", config=Config(read_timeout=STT_TOTAL_S, retries={"max_attempts": 0}))
+    out = json.loads(_lambda_client.invoke(FunctionName=STT_FUNCTION, Payload=json.dumps({"audio_b64": audio_b64}).encode())["Payload"].read())
+    if "text" not in out:
+        raise RuntimeError(out.get("errorMessage", "stt failed")[:200])
+    return out["text"]
+
+
+def _groq_stt(key: str, audio: bytes, mime: str) -> str:
+    """OpenAI-compatible transcription endpoint; multipart body built with the stdlib."""
+    ext = {"audio/webm": "webm", "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/wav": "wav", "audio/ogg": "ogg"}.get(mime.split(";")[0], "webm")
+    boundary = "----formcoach" + os.urandom(8).hex()
+    parts = []
+    for name, value in (("model", GROQ_STT_MODEL), ("language", "en"), ("prompt", GYM_PROMPT), ("response_format", "json")):
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="audio.{ext}"\r\nContent-Type: {mime}\r\n\r\n'.encode() + audio + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode())
+    req = urllib.request.Request(
+        "https://api.groq.com/openai/v1/audio/transcriptions", data=b"".join(parts),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": f"multipart/form-data; boundary={boundary}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=STT_TOTAL_S) as r:
+            return json.loads(r.read())["text"].strip()
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"HTTP {e.code}: {e.read().decode(errors='replace')[:200]}") from None
+
+
+def transcribe(event) -> dict:
+    """Self-hosted Whisper first; if it hasn't answered within STT_HEDGE_S, also start Groq and
+    take whichever finishes first (hedged request: bounds tail latency, e.g. cold starts)."""
+    import base64
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+
+    audio_b64, mime = event["audio_b64"], event.get("mime", "audio/webm")
+    chaos = event.get("chaos") or {}
+    groq_key = _keys_from_ssm().get("groq", "")
+    t0 = time.perf_counter()
+    attempts: list[dict] = []
+    pool = ThreadPoolExecutor(max_workers=2)
+    futures: dict = {}
+
+    def run(name, fn, *args):
+        start = time.perf_counter()
+        try:
+            text = fn(*args)
+            return name, text, None, (time.perf_counter() - start) * 1000
+        except Exception as e:  # noqa: BLE001
+            return name, None, str(e)[:200], (time.perf_counter() - start) * 1000
+
+    def start_groq():
+        if groq_key and chaos.get("groq") != "down" and not _breaker_open("groq") and "groq" not in futures.values():
+            futures[pool.submit(run, "groq", _groq_stt, groq_key, base64.b64decode(audio_b64), mime)] = "groq"
+
+    if chaos.get("stt") != "down":
+        futures[pool.submit(run, "self-hosted", _self_hosted_stt, audio_b64)] = "self-hosted"
+    else:
+        attempts.append({"provider": "self-hosted", "ok": False, "error": "chaos: provider forced down", "latency_ms": 0})
+    if not futures:
+        start_groq()
+    else:
+        done, _ = wait(list(futures), timeout=STT_HEDGE_S)
+        if not done:
+            start_groq()  # hedge
+
+    result = None
+    deadline = t0 + STT_TOTAL_S
+    pending = set(futures)
+    while pending and result is None:
+        done, pending = wait(pending, timeout=max(0.0, deadline - time.perf_counter()), return_when=FIRST_COMPLETED)
+        if not done:
+            break
+        for fut in done:
+            name, text, err, ms = fut.result()
+            attempts.append({"provider": name, "ok": err is None and bool(text), "latency_ms": round(ms), **({"error": err} if err else {})})
+            if name == "groq":
+                _record("groq", err is None)
+            if err is None and text and result is None:
+                result = (name, text)
+            elif err is not None and name == "self-hosted":
+                start_groq()  # self-hosted failed fast → fall back immediately
+                pending |= {f for f, n in futures.items() if n == "groq" and not f.done()}
+    pool.shutdown(wait=False, cancel_futures=True)
+
+    latency = (time.perf_counter() - t0) * 1000
+    provider = result[0] if result else None
+    _emf("transcribe", provider or "none", latency, result is not None, provider == "groq")
+    if not result:
+        return {"ok": False, "attempts": attempts, "latency_ms": round(latency)}
+    return {
+        "ok": True, "text": result[1], "provider": provider,
+        "model": "faster-whisper tiny.en" if provider == "self-hosted" else GROQ_STT_MODEL,
+        "latency_ms": round(latency), "hedged": "groq" in futures.values(), "attempts": attempts,
+    }
+
+
 # ----------------------------------------------------------------- handler
 
 def handler(event, _context):
     task = event.get("task")
+    if task == "transcribe":
+        return transcribe(event)
     spec = TASKS.get(task)
     if not spec:
         return {"ok": False, "error": f"unknown task {task!r}"}
