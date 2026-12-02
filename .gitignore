@@ -38,3 +38,6 @@ ml/data/
 # Frontend build config is public (baked into the static bundle), so it is committed.
 !frontend/.env.production
 !frontend/.env.development
+
+# Local test clips (downloaded, not ours to redistribute)
+test-media/
