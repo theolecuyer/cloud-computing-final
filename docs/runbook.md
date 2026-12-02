@@ -89,3 +89,15 @@
 - Turnstile trigger log: `passed PreSignUp_SignUp hostname=app.tlecuyer.codes` and `passed PreAuthentication_Authentication hostname=app.tlecuyer.codes` (hostname check enforced server-side).
 - API GW access log for the session: CORS preflights 204 → `GET /me` 200 → `GET /programs/current` 404 (no program yet → onboarding) → `GET /programs/templates` 200, `GET /exercises` 200 → `POST /programs` **201**.
 - Not yet exercised: Google federated sign-in from the browser.
+
+## Lab expired mid-`terraform apply` (2026-11-30 → recovered 2026-12-02)
+- Symptom: apply created the LLM gateway + SSM key, then `failed to upload state … explicit deny … voc-cancel-cred`; migrate invoke denied by SCP; lock not released.
+- Terraform wrote the up-to-date state to `infra/envs/prod/errored.tfstate` (serial 23 vs 21 in S3, same lineage).
+- Recovery: read lock ID from `prod/terraform.tfstate.tflock` → `terraform force-unlock <id>` → `terraform state push errored.tfstate` → `terraform apply` (finished routes + migration 003) → `terraform plan` = no changes → deleted errored.tfstate.
+- Also: AWS Academy's copied credentials block had no `[default]` header → "Unable to parse config file".
+- Lesson: start long applies at the beginning of a lab session (sessions are ~4 h).
+
+## Day 3 backend verification (2026-12-02)
+- `tests/test_adapt.py`: 16/16 (progress, small step, RPE hold, form-first hold, miss → hold → deload rounded DOWN, warm-up sets ignored, Epley e1RM, fallback text, half-up rounding).
+- `scripts/api_smoke.py`: complete → squat 185→195 `progress`, bench `not_performed`, row 115→115 `missed_hold`; complete is idempotent; logging into a completed workout → 409.
+- Explanation: core (VPC) → Lambda VPC endpoint → `formcoach-llm-gateway` → Gemini `gemini-3.5-flash-lite` 737 ms (2.8 s incl. gateway cold start); stored on the adjustment, repeat call 123 ms from DB. Grounded: only cites weights/rules from the trace.

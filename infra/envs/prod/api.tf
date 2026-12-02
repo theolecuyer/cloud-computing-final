@@ -40,17 +40,19 @@ locals {
 
   # path → { method → { auth, validate_body_model } }
   api_routes = {
-    "/health"                    = { get = { auth = false } }
-    "/me"                        = { get = {}, put = { model = "MeUpdate" } }
-    "/exercises"                 = { get = {} }
-    "/programs/templates"        = { get = {} }
-    "/programs"                  = { post = { model = "ProgramStart" } }
-    "/programs/current"          = { get = {} }
-    "/workouts"                  = { get = {}, post = {} }
-    "/workouts/{workoutId}"      = { get = {} }
-    "/workouts/{workoutId}/sets" = { post = { model = "SetCreate" } }
-    "/sets/{setId}"              = { patch = { model = "SetUpdate" }, delete = {} }
-    "/progress/{exercise}"       = { get = {} }
+    "/health"                           = { get = { auth = false } }
+    "/me"                               = { get = {}, put = { model = "MeUpdate" } }
+    "/exercises"                        = { get = {} }
+    "/programs/templates"               = { get = {} }
+    "/programs"                         = { post = { model = "ProgramStart" } }
+    "/programs/current"                 = { get = {} }
+    "/workouts"                         = { get = {}, post = {} }
+    "/workouts/{workoutId}"             = { get = {} }
+    "/workouts/{workoutId}/sets"        = { post = { model = "SetCreate" } }
+    "/workouts/{workoutId}/complete"    = { post = {} }
+    "/workouts/{workoutId}/explanation" = { post = {} }
+    "/sets/{setId}"                     = { patch = { model = "SetUpdate" }, delete = {} }
+    "/progress/{exercise}"              = { get = {} }
   }
 
   proxy_integration = {

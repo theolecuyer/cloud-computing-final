@@ -19,7 +19,9 @@ from aws_lambda_powertools.event_handler.exceptions import (
 )
 from aws_lambda_powertools.metrics import MetricUnit
 
-from shared import db
+from adapt import RULE_LABELS, FormSummary, LoggedSet, Prescription, decide, e1rm, fallback_explanation
+from adapt import _fmt as format_weight
+from shared import db, llm
 from shared.serialize import dumps, is_uuid
 
 logger = Logger(service="api")
@@ -116,12 +118,6 @@ def exercise_id(slug: str) -> int:
     if not rows:
         raise BadRequestError(f"unknown exercise '{slug}'")
     return rows[0]["id"]
-
-
-def e1rm(load_lb: float, reps: int, rpe: float | None) -> float:
-    """Epley, RPE-adjusted: reps-in-reserve added to performed reps."""
-    rir = (10 - float(rpe)) if rpe is not None else 0
-    return round(float(load_lb) * (1 + (reps + rir) / 30), 1)
 
 
 # ---------------------------------------------------------------- routes
@@ -459,6 +455,172 @@ def delete_set(set_id: str):
     _set(str(user["id"]), require_uuid(set_id, "set"))  # ownership check → 404 if not theirs
     db.query("DELETE FROM set_logs WHERE id = CAST(:sid AS uuid)", sid=set_id)
     return Response(status_code=204, content_type="application/json", body="")
+
+
+@app.post("/workouts/<workout_id>/complete")
+def complete_workout(workout_id: str):
+    """Phase 1 (fast, deterministic): finish the session and run the progression rules.
+    Idempotent: completing twice returns the same adjustment."""
+    user = current_user()
+    uid = str(user["id"])
+    require_uuid(workout_id, "workout")
+    w = db.query(
+        """SELECT w.id, w.completed_at, w.day_key, w.user_program_id, w.started_at, t.definition
+           FROM workouts w JOIN user_programs up ON up.id = w.user_program_id
+           JOIN program_templates t ON t.id = up.template_id
+           WHERE w.id = CAST(:w AS uuid) AND w.user_id = CAST(:u AS uuid)""",
+        w=workout_id, u=uid,
+    )
+    if not w:
+        raise NotFoundError("workout not found")
+    w = w[0]
+    if w["completed_at"] is not None:
+        existing = db.query("SELECT id, changes FROM program_adjustments WHERE workout_id = CAST(:w AS uuid)", w=workout_id)
+        if existing:
+            return _completion(workout_id, existing[0]["id"], existing[0]["changes"])
+        raise ConflictError("workout already completed")
+
+    up = str(w["user_program_id"])
+    rx_rows = {
+        r["slug"]: r
+        for r in db.query(
+            """SELECT e.id AS exercise_id, e.slug, e.name, e.increment_lb, pr.load_lb, pr.target_rpe, pr.missed_streak
+               FROM prescriptions pr JOIN exercises e ON e.id = pr.exercise_id
+               WHERE pr.user_program_id = CAST(:up AS uuid)""",
+            up=up,
+        )
+    }
+    logged: dict[str, list[LoggedSet]] = {}
+    for s in db.query(
+        """SELECT e.slug, s.load_lb, s.reps, s.rpe FROM set_logs s JOIN exercises e ON e.id = s.exercise_id
+           WHERE s.workout_id = CAST(:w AS uuid) ORDER BY s.created_at""",
+        w=workout_id,
+    ):
+        logged.setdefault(s["slug"], []).append(
+            LoggedSet(float(s["load_lb"]), int(s["reps"]), None if s["rpe"] is None else float(s["rpe"]))
+        )
+    form = {
+        r["slug"]: FormSummary(int(r["checked"]), int(r["flagged"]))
+        for r in db.query(
+            """SELECT e.slug, count(fr.id) AS checked,
+                      count(fr.id) FILTER (WHERE cardinality(array_remove(fr.labels, 'correct')) > 0) AS flagged
+               FROM form_analyses fa JOIN form_reps fr ON fr.form_analysis_id = fa.id
+               JOIN exercises e ON e.id = fa.exercise_id
+               WHERE fa.user_id = CAST(:u AS uuid) AND fa.created_at >= :since
+               GROUP BY e.slug""",
+            u=uid, since=w["started_at"],
+        )
+    }
+
+    decisions = []
+    for item in w["definition"]["days"][w["day_key"]]:
+        r = rx_rows[item["exercise"]]
+        rx = Prescription(
+            exercise=r["slug"], name=r["name"], sets=item["sets"], reps=item["reps"], load_lb=float(r["load_lb"]),
+            target_rpe=float(r["target_rpe"]), increment_lb=float(r["increment_lb"]), missed_streak=int(r["missed_streak"]),
+        )
+        decisions.append(decide(rx, logged.get(rx.exercise, []), form.get(rx.exercise)).to_dict())
+
+    c = db.conn()
+    c.run("BEGIN")
+    try:
+        for d in decisions:
+            c.run(
+                """UPDATE prescriptions SET load_lb = :l, missed_streak = :m, updated_at = now()
+                   WHERE user_program_id = CAST(:up AS uuid) AND exercise_id = :e""",
+                l=d["to_lb"], m=d["new_missed_streak"], up=up, e=rx_rows[d["exercise"]]["exercise_id"],
+            )
+        c.run("UPDATE workouts SET completed_at = now() WHERE id = CAST(:w AS uuid)", w=workout_id)
+        adj_id = c.run(
+            """INSERT INTO program_adjustments (user_program_id, workout_id, changes, rule_trace)
+               VALUES (CAST(:up AS uuid), CAST(:w AS uuid), CAST(:ch AS jsonb), CAST(:tr AS jsonb)) RETURNING id""",
+            up=up, w=workout_id, ch=dumps(decisions), tr=dumps([{"exercise": d["exercise"], "rule": d["rule"], "inputs": d["inputs"]} for d in decisions]),
+        )[0][0]
+        c.run("COMMIT")
+    except Exception:
+        c.run("ROLLBACK")
+        raise
+    for d in decisions:
+        metrics.add_metric(name=f"Rule_{d['rule']}", unit=MetricUnit.Count, value=1)
+    metrics.add_metric(name="WorkoutCompleted", unit=MetricUnit.Count, value=1)
+    return _completion(workout_id, adj_id, decisions)
+
+
+def _completion(workout_id: str, adjustment_id: Any, decisions: list[dict]) -> dict:
+    stats = db.query(
+        """SELECT count(*) AS sets, coalesce(sum(load_lb * reps), 0) AS volume_lb, coalesce(sum(reps), 0) AS reps
+           FROM set_logs WHERE workout_id = CAST(:w AS uuid)""",
+        w=workout_id,
+    )[0]
+    return {
+        "workout_id": workout_id,
+        "adjustment_id": adjustment_id,
+        "changes": [d | {"label": RULE_LABELS.get(d["rule"], d["rule"])} for d in decisions],
+        "stats": stats,
+    }
+
+
+@app.post("/workouts/<workout_id>/explanation")
+def explain_workout(workout_id: str):
+    """Phase 2 (slow, LLM): plain-English 'why your plan changed', grounded ONLY on the rule trace.
+    Falls back to deterministic text if every LLM provider is down; result is stored once."""
+    user = current_user()
+    require_uuid(workout_id, "workout")
+    adj = db.query(
+        """SELECT pa.id, pa.changes, pa.explanation, pa.llm_provider
+           FROM program_adjustments pa JOIN workouts w ON w.id = pa.workout_id
+           WHERE pa.workout_id = CAST(:w AS uuid) AND w.user_id = CAST(:u AS uuid)""",
+        w=workout_id, u=str(user["id"]),
+    )
+    if not adj:
+        raise NotFoundError("complete the workout first")
+    adj = adj[0]
+    if adj["explanation"]:
+        return {"explanation": adj["explanation"], "provider": adj["llm_provider"], "cached": True}
+
+    unit = user["unit_pref"]
+    decisions = adj["changes"]
+
+    def show(lb: float) -> str:
+        return format_weight(float(lb), unit)  # same formatting as the fallback text
+
+    context = {
+        "unit": unit,
+        "lifts": [
+            {
+                "lift": d["name"],
+                "rule": d["rule"],
+                "rule_meaning": RULE_LABELS.get(d["rule"], d["rule"]),
+                "weight_before": show(d["from_lb"]),
+                "weight_next_session": show(d["to_lb"]),
+                # Unit-free facts only; weights above are already in the user's unit.
+                "facts": {k: d["inputs"].get(k) for k in (
+                    "target_sets", "target_reps", "target_rpe", "reps_per_set", "avg_rpe",
+                    "form_reps_checked", "form_reps_flagged", "missed_streak_before")},
+            }
+            for d in decisions
+        ],
+    }
+    result = llm.generate("program_change", context, user_id=str(user["id"]))
+    if result.get("ok"):
+        text, provider = result["text"], result["provider"]
+    else:
+        text, provider = fallback_explanation(decisions, unit), "fallback"
+        metrics.add_metric(name="ExplanationFallback", unit=MetricUnit.Count, value=1)
+
+    db.query(
+        "UPDATE program_adjustments SET explanation = :t, llm_provider = :p WHERE id = CAST(:id AS uuid)",
+        t=text, p=provider, id=str(adj["id"]),
+    )
+    return {
+        "explanation": text,
+        "provider": provider,
+        "model": result.get("model"),
+        "latency_ms": result.get("latency_ms"),
+        "fallback_used": provider == "fallback" or bool(result.get("fallback_used")),
+        "cached": bool(result.get("cached")),
+        "attempts": result.get("attempts", []),
+    }
 
 
 @app.get("/progress/<exercise>")

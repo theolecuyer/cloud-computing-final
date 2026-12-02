@@ -87,7 +87,25 @@ def main() -> None:
     print("         recent workouts:", len(lst), "| volume", lst[0]["volume_lb"], "lb")
     pr = call("GET", "/v1/progress/squat")
     print("         squat PR e1RM:", pr["pr"]["e1rm_lb"] if pr["pr"] else None)
-    call("GET", "/v1/programs/current")
+    # Finish the session: squat logged as 2 good sets + 1 more (3×5 @ RPE 7.5/8/6-rep edit), bench + row skipped.
+    call("POST", f"/v1/workouts/{w['id']}/sets", {"exercise": "squat", "load_lb": 185, "reps": 5, "rpe": 8}, expect=(201,))
+    call("POST", f"/v1/workouts/{w['id']}/sets", {"exercise": "row", "load_lb": 115, "reps": 8, "rpe": 9}, expect=(201,))
+    call("POST", f"/v1/workouts/{w['id']}/sets", {"exercise": "row", "load_lb": 115, "reps": 6, "rpe": 9.5}, expect=(201,))
+    done = call("POST", f"/v1/workouts/{w['id']}/complete")
+    for c in done["changes"]:
+        print(f"         {c['name']:15s} {c['rule']:14s} {c['from_lb']:g} → {c['to_lb']:g} lb  ({c['label']})")
+    again = call("POST", f"/v1/workouts/{w['id']}/complete")
+    assert again["adjustment_id"] == done["adjustment_id"], "complete is not idempotent"
+    print("         complete is idempotent ✓  | stats:", done["stats"])
+    call("POST", f"/v1/workouts/{w['id']}/sets", {"exercise": "squat", "load_lb": 1, "reps": 1}, expect=(409,))
+    ex = call("POST", f"/v1/workouts/{w['id']}/explanation")
+    print(f"         explanation via {ex['provider']} ({ex.get('model')}, {ex.get('latency_ms')} ms, fallback={ex['fallback_used']}):")
+    print("         ", ex["explanation"])
+    ex2 = call("POST", f"/v1/workouts/{w['id']}/explanation")
+    assert ex2["cached"] and ex2["explanation"] == ex["explanation"]
+    print("         explanation stored + served from DB on repeat ✓")
+    nxt = call("GET", "/v1/programs/current")
+    print("         next session:", nxt["next_day"], [(i["slug"], i["load_lb"]) for i in nxt["next_session"]])
     call("GET", "/v1/health")
     print("\nAll checks passed.")
 

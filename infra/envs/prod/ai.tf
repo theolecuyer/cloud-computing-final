@@ -60,3 +60,59 @@ module "lambda_stt" {
   logging_log_format                = "JSON"
   cloudwatch_logs_retention_in_days = 14
 }
+
+# --- LLM API keys: SSM Parameter Store SecureString (KMS-encrypted), read by the gateway at cold start ---
+locals {
+  llm_key_values = { gemini = var.gemini_api_key, groq = var.groq_api_key }
+  # Only the boolean "is a key configured?" is declassified, never the key itself.
+  llm_key_names = toset([for k in ["gemini", "groq"] : k if nonsensitive(local.llm_key_values[k] != "")])
+}
+
+module "ssm_llm_keys" {
+  source   = "terraform-aws-modules/ssm-parameter/aws"
+  version  = "~> 2.1"
+  for_each = local.llm_key_names
+
+  name        = "/${local.name}/llm/${each.key}-api-key"
+  description = "${each.key} API key for the LLM gateway"
+  value       = local.llm_key_values[each.key]
+  secure_type = true
+}
+
+variable "groq_model" {
+  description = "Groq model id for the fallback provider."
+  type        = string
+  default     = "llama-3.3-70b-versatile"
+}
+
+module "lambda_llm_gateway" {
+  source  = "terraform-aws-modules/lambda/aws"
+  version = "~> 8.13"
+
+  function_name = "${local.name}-llm-gateway"
+  description   = "External LLM gateway: Gemini -> Groq failover, circuit breaker, grounded prompts"
+  handler       = "handler.handler"
+  runtime       = "python3.12"
+  architectures = ["arm64"]
+  timeout       = 12
+  memory_size   = 256
+
+  create_role = false
+  lambda_role = local.lab_role_arn
+
+  source_path   = "${local.services_dir}/ai/llm_gateway"
+  artifacts_dir = "${path.root}/builds"
+
+  environment_variables = {
+    LLM_PROVIDERS    = "gemini,groq"
+    GEMINI_MODEL     = "gemini-3.5-flash-lite"
+    GROQ_MODEL       = var.groq_model
+    LLM_TIMEOUT_S    = "4"
+    GEMINI_KEY_PARAM = "/${local.name}/llm/gemini-api-key"
+    GROQ_KEY_PARAM   = "/${local.name}/llm/groq-api-key"
+  }
+
+  tracing_mode                      = "Active"
+  logging_log_format                = "JSON"
+  cloudwatch_logs_retention_in_days = 14
+}

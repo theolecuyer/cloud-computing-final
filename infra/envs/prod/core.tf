@@ -11,6 +11,8 @@ locals {
     DB_USER       = local.db_username
     DB_NAME       = local.db_name
     DB_SECRET_ARN = module.rds.db_instance_master_user_secret_arn
+
+    LLM_GATEWAY_FUNCTION = "${local.name}-llm-gateway"
   }
 }
 
