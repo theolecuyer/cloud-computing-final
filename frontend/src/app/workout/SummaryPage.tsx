@@ -12,12 +12,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { Change, Unit } from "@/lib/api"
 import { formatWeight } from "@/lib/units"
 
-const PROVIDER_LABEL: Record<string, string> = {
-  gemini: "Written by Gemini",
-  groq: "Written by backup AI (Groq)",
-  fallback: "AI unavailable: rule-based summary",
-}
-
 export function SummaryPage() {
   const { workoutId = "" } = useParams()
   const unit = useUnit()
@@ -54,9 +48,6 @@ export function SummaryPage() {
             <Sparkles className="size-4" />
             Why your plan changed
           </CardTitle>
-          {explanation.data && (
-            <CardDescription>{PROVIDER_LABEL[explanation.data.provider] ?? `Written by ${explanation.data.provider}`}</CardDescription>
-          )}
         </CardHeader>
         <CardContent>
           {explanation.isPending ? (
