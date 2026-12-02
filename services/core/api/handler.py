@@ -65,6 +65,12 @@ def _conflict(e: ConflictError):
     return problem(409, "Conflict", str(e))
 
 
+@app.exception_handler(llm.ModelUnavailable)
+def _model_unavailable(e: Exception):
+    metrics.add_metric(name="ModelUnavailable", unit=MetricUnit.Count, value=1)
+    return problem(503, "Service Unavailable", "Form analysis is temporarily unavailable. Please try again in a moment.")
+
+
 @app.exception_handler(Exception)
 def _unhandled(e: Exception):
     logger.exception("unhandled error")

@@ -117,3 +117,9 @@
 ### Voice
 - `tests/test_voiceparse.py`: 23/23 (gym-speak numbers, units, RPE, "same weight", low-confidence cases).
 - `scripts/ai_smoke.py`: self-hosted Whisper tiny.en warm **~0.45–0.49 s**, end-to-end server **~0.5–0.6 s**, parser=rules for all 4 phrases. First call cold: 6.5 s STT (no Groq key yet → hedge couldn't fire; with Groq the hedge caps this near 1.5 s + Groq).
+
+## Stale VPC-endpoint connection → 500 on first form check (2026-12-02)
+- Symptom: browser form check (bicep demo clip) → `500` "Something went wrong"; MediaPipe side fine.
+- Log: `botocore.exceptions.SSLError … lambda.us-east-1.amazonaws.com … formcoach-form-model/invocations [SSL: UNEXPECTED_EOF_WHILE_READING]`.
+- Root cause: the warm API Lambda reused a pooled HTTPS connection to the Lambda **interface VPC endpoint** that had been idle for hours; endpoints drop idle connections (~350 s) without notice. The boto3 client had `retries=0`, so it failed instead of reconnecting.
+- Fix: `retries={"mode": "standard", "max_attempts": 3}` + `tcp_keepalive=True` on the core→Lambda client; unreachable model now → **503** "temporarily unavailable" (metric `ModelUnavailable`) instead of a generic 500.

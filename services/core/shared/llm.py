@@ -20,7 +20,14 @@ from shared import db
 
 log = logging.getLogger()
 
-_lambda = boto3.client("lambda", config=Config(read_timeout=14, connect_timeout=2, retries={"max_attempts": 0}))
+# Pooled HTTPS connections to the Lambda VPC endpoint go stale after ~350 s idle (the endpoint drops
+# them silently). With retries disabled, the first call after a quiet period failed with
+# "SSL: UNEXPECTED_EOF_WHILE_READING". Standard mode retries connection-level errors (and throttles)
+# with backoff; keep-alive reduces how often it happens.
+_lambda = boto3.client(
+    "lambda",
+    config=Config(read_timeout=14, connect_timeout=2, tcp_keepalive=True, retries={"mode": "standard", "max_attempts": 3}),
+)
 _FUNCTION = os.environ.get("LLM_GATEWAY_FUNCTION", "formcoach-llm-gateway")
 
 
@@ -110,10 +117,18 @@ def transcribe(audio_b64: str, mime: str, user_id: str | None = None) -> dict[st
 _FORM_FUNCTION = os.environ.get("FORM_MODEL_FUNCTION", "formcoach-form-model")
 
 
+class ModelUnavailable(Exception):
+    """The self-hosted model couldn't be reached (after retries)."""
+
+
 def analyze_form(exercise: str, fps: float, frames: list) -> dict[str, Any]:
     """Self-hosted form model (ONNX container) via the Lambda VPC endpoint."""
-    raw = _lambda.invoke(
-        FunctionName=_FORM_FUNCTION,
-        Payload=json.dumps({"exercise": exercise, "fps": fps, "frames": frames}).encode(),
-    )["Payload"].read()
+    try:
+        raw = _lambda.invoke(
+            FunctionName=_FORM_FUNCTION,
+            Payload=json.dumps({"exercise": exercise, "fps": fps, "frames": frames}).encode(),
+        )["Payload"].read()
+    except Exception as e:
+        log.warning("form model invoke failed: %s", e)
+        raise ModelUnavailable(str(e)) from e
     return json.loads(raw)
