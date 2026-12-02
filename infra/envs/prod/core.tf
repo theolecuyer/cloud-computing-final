@@ -6,7 +6,7 @@ locals {
   services_dir = "${path.root}/../../../services"
 
   core_env = {
-    DB_PROXY_HOST = module.rds_proxy.proxy_endpoint
+    DB_PROXY_HOST = var.paused ? "paused.invalid" : module.rds_proxy.proxy_endpoint
     DB_PORT       = "5432"
     DB_USER       = local.db_username
     DB_NAME       = local.db_name

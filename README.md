@@ -20,3 +20,7 @@ AI gym coach SPA for CS-686 Cloud Computing. Voice set logging, in-browser pose-
 1. Start the lab, copy **AWS Details → AWS CLI** into `~/.aws/credentials` (`[default]`).
 2. `aws sts get-caller-identity` to confirm.
 3. First time only: `./scripts/bootstrap_state.sh`, then `cd infra/envs/prod && terraform init -backend-config=backend.hcl`.
+
+## Pause / resume (cost)
+- `./scripts/pause.sh pause` — removes RDS Proxy + VPC endpoints + warmer, stops RDS (~$0.15/day, data kept).
+- `./scripts/pause.sh resume` — ~15–20 min, then check https://app.tlecuyer.codes/status.

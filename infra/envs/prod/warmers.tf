@@ -10,7 +10,7 @@ locals {
     multiValueHeaders = {}, queryStringParameters = null, pathParameters = null, body = null, isBase64Encoded = false,
     requestContext    = { requestId = "warmer", stage = "prod", httpMethod = "GET", resourcePath = "/health" }
   }
-  warm_targets = {
+  warm_targets = var.paused ? {} : {
     api        = { arn = module.lambda_api.lambda_function_arn, input = local.api_health_event }
     gateway    = { arn = module.lambda_llm_gateway.lambda_function_arn, input = { warmup = true } }
     stt        = { arn = module.lambda_stt.lambda_function_arn, input = { warmup = true } }
@@ -21,6 +21,7 @@ locals {
 module "warmer" {
   source  = "terraform-aws-modules/eventbridge/aws"
   version = "~> 4.4"
+  create  = !var.paused
 
   create_bus  = false
   create_role = false # Lambda targets are authorised by resource policies (below), not a role
@@ -42,5 +43,5 @@ resource "aws_lambda_permission" "warmer" {
   action        = "lambda:InvokeFunction"
   function_name = each.value.arn
   principal     = "events.amazonaws.com"
-  source_arn    = module.warmer.eventbridge_rule_arns["${local.name}-warmer"]
+  source_arn    = try(module.warmer.eventbridge_rule_arns["${local.name}-warmer"], null)
 }

@@ -55,3 +55,9 @@ variable "alarm_email" {
   type        = string
   default     = ""
 }
+
+variable "paused" {
+  description = "Cost pause between work sessions: removes RDS Proxy, the VPC interface endpoints and the warmer (the ~$2/day idle items). Stop RDS separately (scripts/pause.sh). Data, Cognito, DNS and everything else stay."
+  type        = bool
+  default     = false
+}

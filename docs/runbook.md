@@ -131,3 +131,12 @@
 - Dashboard `formcoach-prod` (15 widgets: API, Lambda, AI latency/resilience, RDS, **RDS Proxy client vs DB connections**, Logs Insights cold starts + recent errors).
 - 15 alarms → SNS topic `formcoach-alerts` (email subscription created when `alarm_email` is set).
 - **Chaos drill** (no Groq key yet): Gemini down → explanation served by rule-based fallback in 230 ms; self-hosted STT down → 503 "Couldn't transcribe… type the set in" in 173 ms; restored → voice OK via self-hosted (~1 s).
+
+## Cost pause (2026-12-02)
+- Idle cost was ~$2.30/day: RDS Proxy ~$0.72, 2 interface endpoints × 2 AZ ~$0.96, RDS t4g.micro + storage ~$0.46, dashboard/alarms/secret/ECR ~$0.20. Lambda, API GW, S3, Cognito ≈ $0 at this traffic.
+- `paused = true` (settings.auto.tfvars.json) removes RDS Proxy, VPC endpoints and the warmer; RDS is **stopped** (data kept). Paused cost ≈ $0.15/day (RDS storage + dashboard/alarms/secret/ECR).
+- While paused the SPA loads but API calls needing the DB/AI fail (core Lambdas have no proxy/endpoints).
+- **Resume:** start a Learner Lab session, then `./scripts/pause.sh resume` (starts RDS, waits until available, sets paused=false, terraform apply). ~15–20 min. Check `https://app.tlecuyer.codes/status`.
+- **Pause again:** `./scripts/pause.sh pause`.
+- AWS auto-starts a stopped RDS instance after 7 days.
+- Cost talking point: the always-on network/pooling layer (Proxy + endpoints) costs ~3.6× the database itself at this scale — a real trade-off vs. NAT ($0.045/h + data) or public-subnet Lambdas.

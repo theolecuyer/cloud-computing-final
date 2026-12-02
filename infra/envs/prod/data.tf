@@ -69,6 +69,7 @@ module "rds" {
 module "rds_proxy" {
   source  = "terraform-aws-modules/rds-proxy/aws"
   version = "~> 4.4"
+  create  = !var.paused
 
   name                   = "${local.name}-proxy"
   engine_family          = "POSTGRESQL"

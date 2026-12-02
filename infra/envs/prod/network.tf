@@ -107,7 +107,7 @@ module "vpc_endpoints" {
   vpc_id             = module.vpc.vpc_id
   security_group_ids = [module.sg_vpce.id]
 
-  endpoints = {
+  endpoints = var.paused ? {} : {
     lambda = {
       service             = "lambda"
       subnet_ids          = module.vpc.private_subnets
