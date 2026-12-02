@@ -46,7 +46,7 @@ export function SummaryPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Sparkles className="size-4" />
-            Why your plan changed
+            Coach's notes
           </CardTitle>
         </CardHeader>
         <CardContent>
