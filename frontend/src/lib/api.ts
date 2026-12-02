@@ -209,3 +209,15 @@ export type VoiceLog = {
   same_weight: boolean
   confidence: number
 }
+
+export type Check = { ok: boolean; latency_ms: number; error?: string; chaos?: string; detail?: unknown }
+
+export type SystemStatus = {
+  status: "ok" | "degraded" | "down"
+  degraded: string[]
+  checks: Record<"database" | "llm" | "speech_to_text" | "form_model", Check>
+  llm_providers: Record<string, { ok: boolean; model: string; latency_ms: number; error?: string }>
+  chaos: Record<string, string>
+  recent_ai_calls_24h: { kind: string; provider: string; calls: number; success_pct: number; p50_ms: number | null }[]
+  version: string
+}

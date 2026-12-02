@@ -1,5 +1,5 @@
-import { LogOut } from "lucide-react"
-import { useNavigate } from "react-router"
+import { Activity, ChevronRight, LogOut } from "lucide-react"
+import { Link, useNavigate } from "react-router"
 import { toast } from "sonner"
 
 import { useAuth } from "@/auth/AuthProvider"
@@ -71,9 +71,16 @@ export function ProfilePage() {
           </FieldGroup>
         </CardContent>
       </Card>
+      <Button asChild variant="outline" className="mt-6 w-full justify-start md:hidden">
+        <Link to="/status">
+          <Activity />
+          System status
+          <ChevronRight className="ml-auto" />
+        </Link>
+      </Button>
       <Button
         variant="outline"
-        className="mt-6 w-full md:hidden"
+        className="mt-3 w-full md:hidden"
         onClick={async () => {
           await signOut()
           navigate("/sign-in", { replace: true })

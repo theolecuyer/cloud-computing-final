@@ -1,4 +1,4 @@
-import { CalendarDays, ChartLine, Dumbbell, History, LogOut, UserRound } from "lucide-react"
+import { Activity, CalendarDays, ChartLine, Dumbbell, History, LogOut, UserRound } from "lucide-react"
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router"
 
 import { useAuth } from "@/auth/AuthProvider"
@@ -86,6 +86,16 @@ export function AppLayout() {
         </SidebarContent>
         <SidebarFooter>
           <SidebarMenu>
+            <SidebarMenuItem>
+              <NavLink to="/status">
+                {({ isActive }) => (
+                  <SidebarMenuButton isActive={isActive}>
+                    <Activity />
+                    <span>System status</span>
+                  </SidebarMenuButton>
+                )}
+              </NavLink>
+            </SidebarMenuItem>
             <SidebarMenuItem>
               <div className="flex items-center gap-2 px-2 py-1.5">
                 <Avatar className="size-7">

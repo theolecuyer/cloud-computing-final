@@ -10,6 +10,7 @@ import { FormCheckPage } from "@/app/form/FormCheckPage"
 import { FormReportPage } from "@/app/form/FormReportPage"
 import { HistoryPage } from "@/app/HistoryPage"
 import { ProgressPage } from "@/app/ProgressPage"
+import { StatusPage } from "@/app/StatusPage"
 import { ProfilePage } from "@/app/ProfilePage"
 import { TodayPage } from "@/app/TodayPage"
 import { SummaryPage } from "@/app/workout/SummaryPage"
@@ -59,6 +60,7 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="/history" element={<HistoryPage />} />
                   <Route path="/progress" element={<ProgressPage />} />
                   <Route path="/profile" element={<ProfilePage />} />
+                  <Route path="/status" element={<StatusPage />} />
                 </Route>
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />

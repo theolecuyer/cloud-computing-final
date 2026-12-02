@@ -15,6 +15,7 @@ import {
   type Progress,
   type ProgramTemplate,
   type SetLog,
+  type SystemStatus,
   type Unit,
   type Workout,
   type WorkoutSummary,
@@ -198,3 +199,21 @@ export const useFormCues = (id: string, enabled: boolean) =>
 
 export const useVoiceLog = () =>
   useMutation({ mutationFn: (body: { audio_b64: string; mime: string }) => api<VoiceLog>("POST", "/voice-logs", { body }) })
+
+// ---------------------------------------------------------------- status + chaos
+
+export const useSystemStatus = () =>
+  useQuery({
+    queryKey: ["status"],
+    queryFn: () => api<SystemStatus>("GET", "/status"),
+    refetchInterval: 15_000,
+    retry: false,
+  })
+
+export function useSetChaos() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Record<string, "down" | null>) => api<{ chaos: Record<string, string> }>("PUT", "/admin/chaos", { body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["status"] }),
+  })
+}
