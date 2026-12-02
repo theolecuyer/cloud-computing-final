@@ -123,3 +123,11 @@
 - Log: `botocore.exceptions.SSLError … lambda.us-east-1.amazonaws.com … formcoach-form-model/invocations [SSL: UNEXPECTED_EOF_WHILE_READING]`.
 - Root cause: the warm API Lambda reused a pooled HTTPS connection to the Lambda **interface VPC endpoint** that had been idle for hours; endpoints drop idle connections (~350 s) without notice. The boto3 client had `retries=0`, so it failed instead of reconnecting.
 - Fix: `retries={"mode": "standard", "max_attempts": 3}` + `tcp_keepalive=True` on the core→Lambda client; unreachable model now → **503** "temporarily unavailable" (metric `ModelUnavailable`) instead of a generic 500.
+
+## Day 5: observability + resilience (2026-12-02)
+- `GET /v1/status`: parallel probes → database 8 ms, form model 165 ms, STT 163 ms (warm), Gemini 442 ms; overall `degraded` because Groq has no key (correct behaviour). Rule: down = DB unreachable; degraded = any AI dependency/provider failing.
+- `PUT /v1/admin/chaos` (Cognito `admin` group only; non-admin → 403). Stored in `app_settings`, read by every core Lambda and passed to the gateway.
+- EventBridge `formcoach-warmer` every 5 min → api (synthetic GET /health), llm-gateway, stt, form-model.
+- Dashboard `formcoach-prod` (15 widgets: API, Lambda, AI latency/resilience, RDS, **RDS Proxy client vs DB connections**, Logs Insights cold starts + recent errors).
+- 15 alarms → SNS topic `formcoach-alerts` (email subscription created when `alarm_email` is set).
+- **Chaos drill** (no Groq key yet): Gemini down → explanation served by rule-based fallback in 230 ms; self-hosted STT down → 503 "Couldn't transcribe… type the set in" in 173 ms; restored → voice OK via self-hosted (~1 s).
