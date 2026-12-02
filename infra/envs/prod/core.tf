@@ -14,6 +14,7 @@ locals {
 
     LLM_GATEWAY_FUNCTION = "${local.name}-llm-gateway"
     FORM_MODEL_FUNCTION  = "${local.name}-form-model"
+    STT_FUNCTION         = "${local.name}-stt"
   }
 }
 

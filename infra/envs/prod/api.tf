@@ -56,6 +56,8 @@ locals {
     "/form-analyses/{analysisId}"       = { get = {} }
     "/form-analyses/{analysisId}/cues"  = { post = {} }
     "/voice-logs"                       = { post = {} }
+    "/status"                           = { get = {} }
+    "/admin/chaos"                      = { get = {}, put = {} }
     "/sets/{setId}"                     = { patch = { model = "SetUpdate" }, delete = {} }
     "/progress/{exercise}"              = { get = {} }
   }

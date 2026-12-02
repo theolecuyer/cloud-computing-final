@@ -279,10 +279,37 @@ def transcribe(event) -> dict:
 
 # ----------------------------------------------------------------- handler
 
+def probe(event) -> dict:
+    """Health probe for the status page: a 5-token call per provider (honours chaos + breaker)."""
+    chaos = event.get("chaos") or {}
+    keys = _keys_from_ssm()
+    out = {}
+    for provider in PROVIDERS:
+        call, model = CALLERS[provider]
+        t0 = time.perf_counter()
+        try:
+            if chaos.get(provider) == "down":
+                raise RuntimeError("chaos: provider forced down")
+            if not keys.get(provider):
+                raise RuntimeError("no API key configured")
+            if _breaker_open(provider):
+                raise RuntimeError("circuit open")
+            call(keys[provider], "Reply with the single word OK.", "ping", 5, False, TIMEOUT_S)
+            out[provider] = {"ok": True, "model": model(), "latency_ms": round((time.perf_counter() - t0) * 1000)}
+        except Exception as e:  # noqa: BLE001
+            out[provider] = {"ok": False, "model": model(), "latency_ms": round((time.perf_counter() - t0) * 1000), "error": str(e)[:160]}
+    return {"providers": out, "order": PROVIDERS}
+
+
 def handler(event, _context):
     task = event.get("task")
+    if event.get("warmup"):
+        _keys_from_ssm()
+        return {"warm": True}
     if task == "transcribe":
         return transcribe(event)
+    if task == "probe":
+        return probe(event)
     spec = TASKS.get(task)
     if not spec:
         return {"ok": False, "error": f"unknown task {task!r}"}

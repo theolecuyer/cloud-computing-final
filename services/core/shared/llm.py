@@ -132,3 +132,14 @@ def analyze_form(exercise: str, fps: float, frames: list) -> dict[str, Any]:
         log.warning("form model invoke failed: %s", e)
         raise ModelUnavailable(str(e)) from e
     return json.loads(raw)
+
+
+def invoke_json(function: str, payload: dict) -> dict[str, Any]:
+    """Generic synchronous invoke used by health checks (raises on transport errors)."""
+    raw = _lambda.invoke(FunctionName=function, Payload=json.dumps(payload).encode())["Payload"].read()
+    return json.loads(raw)
+
+
+GATEWAY_FUNCTION = _FUNCTION
+FORM_FUNCTION = _FORM_FUNCTION
+STT_FUNCTION = os.environ.get("STT_FUNCTION", "formcoach-stt")

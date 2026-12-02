@@ -648,6 +648,103 @@ def explain_workout(workout_id: str):
     }
 
 
+# ---------------------------------------------------------------- status + chaos (observability)
+
+CHAOS_KEYS = {"gemini", "groq", "stt"}
+
+
+def is_admin() -> bool:
+    groups = claims().get("cognito:groups", "")
+    # Cognito REST authorizer passes groups as a string, e.g. "[admin]" or "admin".
+    return "admin" in (groups if isinstance(groups, list) else str(groups).strip("[]").replace(",", " ").split())
+
+
+@app.get("/status")
+def status():
+    """Deep health check: every dependency probed in parallel, plus recent AI success rates."""
+    import time as _time
+    from concurrent.futures import ThreadPoolExecutor
+
+    current_user()
+
+    def timed(fn):
+        t0 = _time.perf_counter()
+        try:
+            detail = fn()
+            ok = not (isinstance(detail, dict) and (detail.get("errorMessage") or detail.get("error")))
+            return {"ok": ok, "latency_ms": round((_time.perf_counter() - t0) * 1000), "detail": detail}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "latency_ms": round((_time.perf_counter() - t0) * 1000), "error": str(e)[:200]}
+
+    chaos = llm.chaos_settings()
+    checks = {
+        "database": lambda: db.query("SELECT now() AS now, (SELECT count(*) FROM users) AS users")[0],
+        "llm": lambda: llm.invoke_json(llm.GATEWAY_FUNCTION, {"task": "probe", "chaos": chaos}),
+        "speech_to_text": lambda: llm.invoke_json(llm.STT_FUNCTION, {"warmup": True}),
+        "form_model": lambda: llm.invoke_json(llm.FORM_FUNCTION, {"warmup": True}),
+    }
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = {k: pool.submit(timed, fn) for k, fn in checks.items() if k != "database"}
+        results = {"database": timed(checks["database"])}  # pg8000 connection isn't thread-safe: run on this thread
+        results |= {k: f.result() for k, f in futures.items()}
+
+    providers = (results["llm"].get("detail") or {}).get("providers", {})
+    if chaos.get("stt") == "down":
+        results["speech_to_text"]["chaos"] = "down"
+    recent = db.query(
+        """SELECT kind, provider, count(*) AS calls, round(100.0 * avg(ok::int), 1) AS success_pct,
+                  percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms) AS p50_ms
+           FROM ai_calls WHERE created_at > now() - interval '24 hours'
+           GROUP BY kind, provider ORDER BY kind, provider"""
+    )
+    # down: no database → nothing works. degraded: an AI dependency/provider failing (fallbacks cover it).
+    degraded = [k for k, v in results.items() if not v["ok"]] + [f"llm:{p}" for p, v in providers.items() if not v.get("ok")]
+    state = "down" if not results["database"]["ok"] else ("degraded" if degraded else "ok")
+    return {
+        "status": state,
+        "degraded": degraded,
+        "checks": results,
+        "llm_providers": providers,
+        "chaos": chaos,
+        "recent_ai_calls_24h": recent,
+        "version": os.environ.get("APP_VERSION", "dev"),
+    }
+
+
+@app.get("/admin/chaos")
+def get_chaos():
+    current_user()
+    if not is_admin():
+        return problem(403, "Forbidden", "Admins only.")
+    return {"chaos": llm.chaos_settings()}
+
+
+@app.put("/admin/chaos")
+def put_chaos():
+    """Failure injection for demos: {"gemini": "down"|null, "groq": ..., "stt": ...}."""
+    user = current_user()
+    if not is_admin():
+        return problem(403, "Forbidden", "Admins only.")
+    b = body()
+    bad = set(b) - CHAOS_KEYS
+    if bad or any(v not in (None, "down") for v in b.values()):
+        raise BadRequestError(f"allowed keys {sorted(CHAOS_KEYS)} with value 'down' or null")
+    current = llm.chaos_settings()
+    for k, v in b.items():
+        if v is None:
+            current.pop(k, None)
+        else:
+            current[k] = v
+    db.query(
+        """INSERT INTO app_settings (key, value, updated_by) VALUES ('chaos', CAST(:v AS jsonb), CAST(:u AS uuid))
+           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by""",
+        v=dumps(current), u=str(user["id"]),
+    )
+    logger.warning({"chaos_changed": current, "by": str(user["id"])})
+    metrics.add_metric(name="ChaosToggle", unit=MetricUnit.Count, value=1)
+    return {"chaos": current}
+
+
 # ---------------------------------------------------------------- form check
 
 FORM_EXERCISES = {"squat", "lunge", "plank", "bicep-curl"}
